@@ -113,6 +113,26 @@ Details: [`docs/serverless.md`](serverless.md).
 - **NAS-backed RWX** (SMB/NFS subdir provisioner) for shared/bulk volumes only.
 - **Never put a database on CIFS/NFS** — it invites data corruption and unacceptable latency.
 
+## Where instances run
+
+*Operator detail: customers never see nodes.*
+
+No EC2 instance runs on the cluster's control plane, just as no EC2 instance shares AWS's control plane.
+The disk-class labeler labels a control-plane node `openinfra.dev/instance-host=false` while another node
+can run VMs. Every instance requires a node without that label, whether it's highly available or not, has
+a GPU or not, or is on the LAN. So do the pod that places an instance's local root and the installer VM
+that builds a golden image. A cluster where every VM node is a control plane (a single node, or three
+servers) keeps its control plane's label `true`, so its instances still run.
+
+Other nodes are the operator's to label: a node labelled `openinfra.dev/instance-host=false` by hand takes
+no new instances. An instance with a local root stays on the node where it first landed, so it has to be
+launched again to move off a node that loses the label. Instances without a GPU also prefer the nodes
+that aren't GPU instance hosts, as [GPU instances](gpu-instances.md#where-other-instances-run) explains.
+
+```bash
+kubectl get nodes -L openinfra.dev/instance-host,openinfra.dev/gpu-instance-host
+```
+
 ## LAN load balancing
 
 MetalLB gives a `LoadBalancer` Service an address LAN clients can reach, in one of two ways:

@@ -55,6 +55,17 @@ the product's public contract.
 - The disk-class labeler marks the GPU instance hosts `openinfra.dev/gpu-instance-host=true`, read from the
   cards each node offers. Instances launched earlier keep their nodes.
 
+### Fixed — no instance runs on the cluster's control plane
+- With instances steered off the GPU instance hosts, a new instance could land on the control plane's node,
+  and its memory, added to the cluster's own services there, could exhaust that node. No instance now runs
+  on the control plane, just as no EC2 instance shares AWS's. That covers instances that are highly
+  available or not, GPU or not, and on the LAN or not, the pod that places an instance's local root, and
+  the VM that builds a golden image.
+- The disk-class labeler marks a control-plane node `openinfra.dev/instance-host=false` while another node
+  can run VMs. A cluster whose every node is a control plane still runs its instances there. An operator
+  can label any other node the same way to keep new instances off it. An instance whose root disk is
+  already on the control plane has to be launched again to move.
+
 ### Changed — an instance in a default VPC without its internet gateway has no public address
 - As EC2 refuses to associate an Elastic IP with an instance in a VPC without an internet gateway
   (`Gateway.NotAttached`), an instance in such an account's default VPC is refused a public address: a

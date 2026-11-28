@@ -241,6 +241,15 @@ spec:
                         # the CP arch and rejects q35). Needs the KubeVirt CR architectureConfiguration for
                         # amd64 on a mixed-arch cluster (set by install.sh). (#51)
                         architecture: amd64
+                        # Off the cluster's control plane, as every instance (vm-composition.yaml): the
+                        # disk-class labeler labels it openinfra.dev/instance-host=false while another node
+                        # can run VMs.
+                        affinity:
+                          nodeAffinity:
+                            requiredDuringSchedulingIgnoredDuringExecution:
+                              nodeSelectorTerms:
+                                - matchExpressions:
+                                    - { key: openinfra.dev/instance-host, operator: NotIn, values: ["false"] }
                         domain:
                           cpu: { cores: 4 }
                           resources: { requests: { memory: 6Gi } }

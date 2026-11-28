@@ -131,7 +131,8 @@ node `false`. The disk-class labeler reads this from the node's allocatable ever
 it by hand, and a node that gives its card back loses the label. Instances without a GPU, and the pods that
 place their local roots, prefer the nodes without it. So a GPU instance, which starts only where its card
 is, finds the memory there when it starts again after a stop. The preference is soft: an instance that no
-other node has room for still runs on a GPU instance host.
+other node has room for still runs on a GPU instance host. It never runs on the control plane, a rule
+that [Where instances run](architecture.md#where-instances-run) describes.
 
 An instance's local root keeps it on the node where it first landed, so the preference applies when an
 instance is launched. Instances launched before it keep their nodes.

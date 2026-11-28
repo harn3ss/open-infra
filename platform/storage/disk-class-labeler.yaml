@@ -14,7 +14,9 @@
 # which the fail-closed placement treats as INELIGIBLE — unknown must never pass as fast.
 #
 # The same pass also stamps openinfra.dev/gpu-instance-host=true|false, read from the node's allocatable
-# (whether it offers GPU instances' cards), so non-GPU instances can prefer the other nodes.
+# (whether it offers GPU instances' cards), so non-GPU instances can prefer the other nodes, and
+# openinfra.dev/instance-host=false on a control-plane node while another node can run VMs, so no instance
+# runs on the control plane.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -116,6 +118,25 @@ data:
         0) kubectl label node "${NODE_NAME}" openinfra.dev/gpu-instance-host=false --overwrite >/dev/null 2>&1 || true ;;
         *) kubectl label node "${NODE_NAME}" openinfra.dev/gpu-instance-host=true --overwrite >/dev/null 2>&1 || true ;;
       esac
+      # Instance hosts (vm-composition.yaml, vmimage-composition.yaml): a control-plane node is labelled
+      # openinfra.dev/instance-host=false while another node can run VMs (one KubeVirt manages, carrying
+      # kubevirt.io/schedulable, not itself labelled false), so no instance shares the cluster's own
+      # control plane, as no EC2 instance shares AWS's. A cluster whose every VM node is a control plane
+      # (one node, or three servers) keeps it true. The label key's presence, not its value, counts a
+      # node, so a node KubeVirt briefly marks unschedulable does not move instances onto the control
+      # plane. Other nodes are the operator's: one labelled false by hand takes no instances. A failed
+      # read changes nothing.
+      cp=$(kubectl get node "${NODE_NAME}" -o json 2>/dev/null \
+        | jq -r '(.metadata.labels // {}) | if has("node-role.kubernetes.io/control-plane") or has("node-role.kubernetes.io/master") then "yes" else "no" end' 2>/dev/null)
+      if [ "$cp" = yes ]; then
+        others=$(kubectl get nodes -o json 2>/dev/null \
+          | jq -r '[.items[] | (.metadata.labels // {}) | select((has("node-role.kubernetes.io/control-plane") or has("node-role.kubernetes.io/master")) | not) | select(has("kubevirt.io/schedulable")) | select(.["openinfra.dev/instance-host"] != "false")] | length' 2>/dev/null)
+        case "$others" in
+          ''|*[!0-9]*) ;;
+          0) kubectl label node "${NODE_NAME}" openinfra.dev/instance-host=true --overwrite >/dev/null 2>&1 || true ;;
+          *) kubectl label node "${NODE_NAME}" openinfra.dev/instance-host=false --overwrite >/dev/null 2>&1 || true ;;
+        esac
+      fi
       sleep 300
     done
 ---
@@ -134,7 +155,7 @@ spec:
       labels: { app: disk-class-labeler }
       annotations:
         # Bumped with label.sh, which the running loop read at its start: a new pod runs the new script.
-        openinfra.dev/label-script: "2"
+        openinfra.dev/label-script: "3"
     spec:
       serviceAccountName: disk-class-labeler
       hostPID: true

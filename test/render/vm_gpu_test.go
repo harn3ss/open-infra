@@ -85,7 +85,7 @@ func TestVM_GPUInstanceFamily(t *testing.T) {
 // A non-GPU instance prefers the nodes that are not GPU instance hosts (openinfra.dev/gpu-instance-host), and so
 // does the pod that places its local root: a GPU instance starts only where its card is, so the memory there
 // stays for it. Preferred, never required, so an instance no other node has room for still runs there. Its
-// required placement is unchanged, an HA instance gets the preference too, and a GPU instance gets none.
+// required placement is kept, an HA instance gets the preference too, and a GPU instance gets none.
 func TestVM_NonGPUInstancePrefersOtherHosts(t *testing.T) {
 	tmpl := extractInlineTemplate(t, vmCompositionPath)
 	vmAffinity := func(t *testing.T, out string) map[string]any {
@@ -124,8 +124,8 @@ func TestVM_NonGPUInstancePrefersOtherHosts(t *testing.T) {
 		t.Errorf("its required placement (fast local storage) stays: %v", a)
 	}
 	a = vmAffinity(t, render(t, tmpl, vmCtxFW("ubuntu-24.04", map[string]any{"highAvailability": true})))
-	if !prefersOff(a) || a["requiredDuringSchedulingIgnoredDuringExecution"] != nil {
-		t.Errorf("an HA non-GPU instance has the preference and no required placement: %v", a)
+	if !prefersOff(a) || strings.Contains(fmt.Sprint(a["requiredDuringSchedulingIgnoredDuringExecution"]), "openinfra.dev/disk-class") {
+		t.Errorf("an HA non-GPU instance has the preference and no required disk class: %v", a)
 	}
 	out := render(t, tmpl, vmCtxFW("windows-server-2022", map[string]any{"cpu": int64(4), "memory": "16Gi", "gpus": int64(1)}))
 	if strings.Contains(out, "gpu-instance-host") {

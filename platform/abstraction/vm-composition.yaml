@@ -549,11 +549,14 @@ spec:
                         # of killing it. Requires the migratable RWX block root disk above.
                         evictionStrategy: LiveMigrate
                         {{- end }}
-                        {{- if or $lan (not $ha) (eq $gpus 0) }}
                         affinity:
                           nodeAffinity:
-                            {{- if or $lan (not $ha) }}
                             # One nodeSelectorTerm, matchExpressions AND-ed:
+                            # - No instance runs on the cluster's control plane, as no EC2 instance shares
+                            #   AWS's: the disk-class labeler labels a control-plane node
+                            #   openinfra.dev/instance-host=false while another node can run VMs (and an
+                            #   operator may label any node so). Required, HA or not, GPU or not: an HA
+                            #   instance never live-migrates there either.
                             # - Direct-LAN VMs must land where the parent LAN NIC exists (openinfra.dev/vm-lan).
                             # - Fail-closed storage (#307): a non-HA VM's root disk is on local-path, so the
                             #   launcher node's disk-class must be nvme or sata-ssd. (HA roots live on Longhorn,
@@ -561,13 +564,13 @@ spec:
                             requiredDuringSchedulingIgnoredDuringExecution:
                               nodeSelectorTerms:
                                 - matchExpressions:
+                                    - { key: openinfra.dev/instance-host, operator: NotIn, values: ["false"] }
                                     {{- if $lan }}
                                     - { key: openinfra.dev/vm-lan, operator: In, values: ["true"] }
                                     {{- end }}
                                     {{- if not $ha }}
                                     - { key: openinfra.dev/disk-class, operator: In, values: [nvme, sata-ssd] }
                                     {{- end }}
-                            {{- end }}
                             {{- if eq $gpus 0 }}
                             # A non-GPU instance runs off the GPU instance hosts (openinfra.dev/gpu-instance-host,
                             # platform/storage/disk-class-labeler.yaml) when another node has room, as EC2 runs
@@ -580,7 +583,6 @@ spec:
                                   matchExpressions:
                                     - { key: openinfra.dev/gpu-instance-host, operator: NotIn, values: ["true"] }
                             {{- end }}
-                        {{- end }}
                         {{- if hasPrefix "default-vpc" ($spec.subnet | default "") }}
                         # In an account's default VPC: the VPC resolver (Route 53 Resolver, the vpc-resolver
                         # Service), as every AWS VPC's, Linux and Windows alike. KubeVirt's DHCP hands it to the
@@ -1020,6 +1022,7 @@ spec:
                         requiredDuringSchedulingIgnoredDuringExecution:
                           nodeSelectorTerms:
                             - matchExpressions:
+                                - { key: openinfra.dev/instance-host, operator: NotIn, values: ["false"] }
                                 - { key: openinfra.dev/disk-class, operator: In, values: [nvme, sata-ssd] }
                                 {{- if $vmArch }}
                                 - { key: kubernetes.io/arch, operator: In, values: [{{ $vmArch }}] }
