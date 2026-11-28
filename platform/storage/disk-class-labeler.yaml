@@ -12,6 +12,9 @@
 # (tracing LVM/partitions down to the physical device), and the main container self-asserts the label
 # (re-applies every 5 min so a stray removal heals). An unmeasurable node ends up labelled "unknown",
 # which the fail-closed placement treats as INELIGIBLE — unknown must never pass as fast.
+#
+# The same pass also stamps openinfra.dev/gpu-instance-host=true|false, read from the node's allocatable
+# (whether it offers GPU instances' cards), so non-GPU instances can prefer the other nodes.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -101,6 +104,18 @@ data:
           [ -n "$new" ] && kubectl -n longhorn-system patch nodes.longhorn.io "${NODE_NAME}" --type merge -p "{\"spec\":{\"tags\":${new}}}" >/dev/null 2>&1 || true
         fi
       fi
+      # GPU instance hosts (vm-composition.yaml): a node offering GPU instances' cards
+      # (openinfra.dev/instance-gpu, or openinfra.dev/instance-gpu-<family>) is labelled
+      # openinfra.dev/gpu-instance-host=true and every other node false, read from the node's own
+      # allocatable each pass, so a host that gives its card back loses the label. A failed read
+      # changes nothing. Non-GPU instances prefer the nodes without it.
+      n=$(kubectl get node "${NODE_NAME}" -o json 2>/dev/null \
+        | jq -r '[(.status.allocatable // {}) | to_entries[] | select(.key | startswith("openinfra.dev/instance-gpu")) | (.value | tonumber? // 0)] | add // 0' 2>/dev/null)
+      case "$n" in
+        ''|*[!0-9]*) ;;
+        0) kubectl label node "${NODE_NAME}" openinfra.dev/gpu-instance-host=false --overwrite >/dev/null 2>&1 || true ;;
+        *) kubectl label node "${NODE_NAME}" openinfra.dev/gpu-instance-host=true --overwrite >/dev/null 2>&1 || true ;;
+      esac
       sleep 300
     done
 ---
@@ -117,6 +132,9 @@ spec:
   template:
     metadata:
       labels: { app: disk-class-labeler }
+      annotations:
+        # Bumped with label.sh, which the running loop read at its start: a new pod runs the new script.
+        openinfra.dev/label-script: "2"
     spec:
       serviceAccountName: disk-class-labeler
       hostPID: true

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -78,6 +79,66 @@ func TestVM_GPUInstanceFamily(t *testing.T) {
 	out := render(t, tmpl, vmCtxFW("ubuntu-24.04", map[string]any{"gpuFamily": "g5"}))
 	if strings.Contains(out, "instance-gpu") {
 		t.Errorf("gpuFamily without gpus must ask for no GPU:\n%s", grepCtx(out, "instance-gpu"))
+	}
+}
+
+// A non-GPU instance prefers the nodes that are not GPU instance hosts (openinfra.dev/gpu-instance-host), and so
+// does the pod that places its local root: a GPU instance starts only where its card is, so the memory there
+// stays for it. Preferred, never required, so an instance no other node has room for still runs there. Its
+// required placement is unchanged, an HA instance gets the preference too, and a GPU instance gets none.
+func TestVM_NonGPUInstancePrefersOtherHosts(t *testing.T) {
+	tmpl := extractInlineTemplate(t, vmCompositionPath)
+	vmAffinity := func(t *testing.T, out string) map[string]any {
+		t.Helper()
+		docs, err := parseYAMLDocs(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range docs {
+			if m := digMap(d, "spec", "forProvider", "manifest"); m != nil && m["kind"] == "VirtualMachine" {
+				a, _ := mget(m, "spec", "template", "spec", "affinity", "nodeAffinity").(map[string]any)
+				return a
+			}
+		}
+		t.Fatalf("no VirtualMachine rendered:\n%s", out)
+		return nil
+	}
+	prefersOff := func(a map[string]any) bool {
+		l, _ := a["preferredDuringSchedulingIgnoredDuringExecution"].([]any)
+		if len(l) != 1 {
+			return false
+		}
+		p, _ := l[0].(map[string]any)
+		exprs, _ := mget(p, "preference", "matchExpressions").([]any)
+		e, _ := exprs[0].(map[string]any)
+		vals, _ := e["values"].([]any)
+		return len(exprs) == 1 && e["key"] == "openinfra.dev/gpu-instance-host" && e["operator"] == "NotIn" &&
+			len(vals) == 1 && vals[0] == "true" && p["weight"] != nil
+	}
+
+	a := vmAffinity(t, render(t, tmpl, vmCtx("ubuntu-24.04", "")))
+	if !prefersOff(a) {
+		t.Errorf("a non-GPU instance prefers nodes that are not GPU instance hosts: %v", a)
+	}
+	if req := mget(a, "requiredDuringSchedulingIgnoredDuringExecution"); req == nil || !strings.Contains(fmt.Sprint(req), "openinfra.dev/disk-class") {
+		t.Errorf("its required placement (fast local storage) stays: %v", a)
+	}
+	a = vmAffinity(t, render(t, tmpl, vmCtxFW("ubuntu-24.04", map[string]any{"highAvailability": true})))
+	if !prefersOff(a) || a["requiredDuringSchedulingIgnoredDuringExecution"] != nil {
+		t.Errorf("an HA non-GPU instance has the preference and no required placement: %v", a)
+	}
+	out := render(t, tmpl, vmCtxFW("windows-server-2022", map[string]any{"cpu": int64(4), "memory": "16Gi", "gpus": int64(1)}))
+	if strings.Contains(out, "gpu-instance-host") {
+		t.Errorf("a GPU instance has no preference against its own hosts:\n%s", grepCtx(out, "gpu-instance-host"))
+	}
+
+	pop := docNamed(render(t, tmpl, vmBaseCtx("ubuntu-24.04", nil)), "root-populate")
+	if pop == "" || !strings.Contains(pop, "{ key: openinfra.dev/gpu-instance-host, operator: NotIn, values: [\"true\"] }") ||
+		!strings.Contains(pop, "preferredDuringSchedulingIgnoredDuringExecution") {
+		t.Errorf("a non-GPU instance's root copy prefers the same nodes:\n%s", grepCtx(pop, "affinity"))
+	}
+	if pop := docNamed(render(t, tmpl, vmBaseCtx("ubuntu-24.04", map[string]any{"cpu": int64(4), "memory": "16Gi", "gpus": int64(1)})), "root-populate"); strings.Contains(pop, "gpu-instance-host") {
+		t.Errorf("a GPU instance's root copy has no such preference:\n%s", grepCtx(pop, "gpu-instance-host"))
 	}
 }
 

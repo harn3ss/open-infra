@@ -47,6 +47,14 @@ the product's public contract.
   VPC assigned the instance's network interface, as EC2 reports an instance's primary private address. They
   read it only while that interface is the one on the instance's current host.
 
+### Changed — instances without a GPU run off the GPU instance hosts when another node has room
+- A stopped GPU instance can start only on the node with its card. When instances without a GPU filled that
+  node's memory, it could not start. Instances without a GPU now prefer the other nodes, as EC2 runs each
+  instance family on its own hardware. An instance that no other node has room for still runs on a GPU
+  instance host.
+- The disk-class labeler marks the GPU instance hosts `openinfra.dev/gpu-instance-host=true`, read from the
+  cards each node offers. Instances launched earlier keep their nodes.
+
 ### Changed — an instance in a default VPC without its internet gateway has no public address
 - As EC2 refuses to associate an Elastic IP with an instance in a VPC without an internet gateway
   (`Gateway.NotAttached`), an instance in such an account's default VPC is refused a public address: a

@@ -549,14 +549,15 @@ spec:
                         # of killing it. Requires the migratable RWX block root disk above.
                         evictionStrategy: LiveMigrate
                         {{- end }}
-                        {{- if or $lan (not $ha) }}
-                        # One nodeSelectorTerm, matchExpressions AND-ed:
-                        # - Direct-LAN VMs must land where the parent LAN NIC exists (openinfra.dev/vm-lan).
-                        # - Fail-closed storage (#307): a non-HA VM's root disk is on local-path, so the
-                        #   launcher node's disk-class must be nvme or sata-ssd. (HA roots live on Longhorn,
-                        #   placed by Longhorn's own disk-class tags, so no node constraint is added here.)
+                        {{- if or $lan (not $ha) (eq $gpus 0) }}
                         affinity:
                           nodeAffinity:
+                            {{- if or $lan (not $ha) }}
+                            # One nodeSelectorTerm, matchExpressions AND-ed:
+                            # - Direct-LAN VMs must land where the parent LAN NIC exists (openinfra.dev/vm-lan).
+                            # - Fail-closed storage (#307): a non-HA VM's root disk is on local-path, so the
+                            #   launcher node's disk-class must be nvme or sata-ssd. (HA roots live on Longhorn,
+                            #   placed by Longhorn's own disk-class tags, so no node constraint is added here.)
                             requiredDuringSchedulingIgnoredDuringExecution:
                               nodeSelectorTerms:
                                 - matchExpressions:
@@ -566,6 +567,19 @@ spec:
                                     {{- if not $ha }}
                                     - { key: openinfra.dev/disk-class, operator: In, values: [nvme, sata-ssd] }
                                     {{- end }}
+                            {{- end }}
+                            {{- if eq $gpus 0 }}
+                            # A non-GPU instance runs off the GPU instance hosts (openinfra.dev/gpu-instance-host,
+                            # platform/storage/disk-class-labeler.yaml) when another node has room, as EC2 runs
+                            # each instance family on its own hardware. A GPU instance starts only where its card
+                            # is, stopped or not, so the memory there stays for it. Preferred, not required: an
+                            # instance no other node has room for still runs there.
+                            preferredDuringSchedulingIgnoredDuringExecution:
+                              - weight: 100
+                                preference:
+                                  matchExpressions:
+                                    - { key: openinfra.dev/gpu-instance-host, operator: NotIn, values: ["true"] }
+                            {{- end }}
                         {{- end }}
                         {{- if hasPrefix "default-vpc" ($spec.subnet | default "") }}
                         # In an account's default VPC: the VPC resolver (Route 53 Resolver, the vpc-resolver
@@ -1016,6 +1030,15 @@ spec:
                                 - { key: openinfra.dev/vm-lan, operator: In, values: ["true"] }
                                 {{- end }}
                                 {{- end }}
+                        {{- if eq $gpus 0 }}
+                        # A non-GPU instance's root lands off the GPU instance hosts when another node has room
+                        # (the VM's own placement below says why).
+                        preferredDuringSchedulingIgnoredDuringExecution:
+                          - weight: 100
+                            preference:
+                              matchExpressions:
+                                - { key: openinfra.dev/gpu-instance-host, operator: NotIn, values: ["true"] }
+                        {{- end }}
                     containers:
                       - name: copy
                         image: alpine/k8s:1.30.0
