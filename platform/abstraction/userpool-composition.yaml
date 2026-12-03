@@ -168,6 +168,14 @@ spec:
                               initialDelaySeconds: 45
                               periodSeconds: 10
                               failureThreshold: 30
+                            # Reserve what the server uses, and cap it. Keycloak sizes its Java heap as a share of
+                            # the memory it sees (70% at most, 50% to start): with no limit that is the node's whole
+                            # memory, so an idle pool grew past 3 GiB while reserving nothing, and nodes ran out of
+                            # memory their reservations said they had. The limit bounds the heap to about 1 GiB; an
+                            # idle pool uses about 0.5 GiB.
+                            resources:
+                              requests: { cpu: 50m, memory: 1Gi }
+                              limits: { memory: 1536Mi }
                             volumeMounts:
                               - { name: data, mountPath: /opt/keycloak/data }
                               # The realm-import JSON overlays the data dir's import/

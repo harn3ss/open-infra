@@ -6,6 +6,13 @@ the product's public contract.
 
 ## Unreleased
 
+### Fixed — a user pool reserves the memory it uses
+- A `kind: UserPool`'s server now reserves 1 GiB of memory and is capped at 1.5 GiB. Before, it reserved
+  nothing and had no cap, so its Java heap was sized from the whole node's memory: an idle pool could grow
+  past 3 GiB. A node could then run out of memory while its reservations said it had room, and an instance
+  placed there by those reservations was lost with the node.
+- Each pool's server restarts once to take the new values.
+
 ### Added — g5.xlarge, a second GPU instance type with its own card
 - `g5.xlarge` (4 vCPUs, 16 GiB, one GPU) launches beside `g4dn.xlarge`, from CloudFormation or a
   `kind: VirtualMachine` with `gpus: 1` and the new `gpuFamily: g5`. Each GPU instance family is its own pool

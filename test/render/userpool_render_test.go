@@ -65,6 +65,34 @@ func TestUserPool_HostnameRendersIngress(t *testing.T) {
 	}
 }
 
+// The pool's server reserves the memory it uses and is capped. Keycloak sizes its Java heap as a share
+// of the memory it sees, so with no limit it takes a share of the whole node, and a pool that reserves
+// nothing can fill a node the scheduler believes has room.
+func TestUserPool_ServerReservesAndCapsItsMemory(t *testing.T) {
+	tmpl := extractInlineTemplate(t, userpoolCompositionPath)
+	out := render(t, tmpl, userpoolCtx(map[string]any{}))
+	sts := manifestsByKind(t, out)["StatefulSet"]
+	if len(sts) != 1 {
+		t.Fatalf("want one StatefulSet, got %d:\n%s", len(sts), grepCtx(out, "StatefulSet"))
+	}
+	containers, _ := digMap(sts[0], "spec", "template", "spec")["containers"].([]any)
+	if len(containers) != 1 {
+		t.Fatalf("want one container, got %d", len(containers))
+	}
+	c, _ := containers[0].(map[string]any)
+	req := digMap(c, "resources", "requests")
+	lim := digMap(c, "resources", "limits")
+	if req["memory"] != "1Gi" || req["cpu"] != "50m" {
+		t.Errorf("the server must reserve 1Gi memory and 50m CPU, got requests %v", req)
+	}
+	if lim["memory"] != "1536Mi" {
+		t.Errorf("the server's memory must be capped at 1536Mi, got limits %v", lim)
+	}
+	if _, has := lim["cpu"]; has {
+		t.Errorf("no CPU limit: Keycloak's start is CPU-bound and a limit would slow every restart, got %v", lim)
+	}
+}
+
 // registrationAllowed:false must render as a real JSON false (Sprig's `default` treats
 // false as empty, so this guards the hasKey branch that would otherwise force it on).
 func TestUserPool_RegistrationOffIsHonored(t *testing.T) {
