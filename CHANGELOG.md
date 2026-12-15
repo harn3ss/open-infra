@@ -6,6 +6,20 @@ the product's public contract.
 
 ## Unreleased
 
+### Added — S3 lifecycle rules through the API
+- `PutBucketLifecycleConfiguration`, `GetBucketLifecycleConfiguration` and `DeleteBucketLifecycle` are
+  served, so a bucket's owner can have old objects expire without anyone deleting them.
+  `aws s3api put-bucket-lifecycle-configuration`, Terraform's `aws_s3_bucket_lifecycle_configuration` and
+  the SDKs all work unchanged. A rule can expire objects by `Days` or `Date`, remove lone delete markers,
+  and expire noncurrent versions. Its filter can be a prefix, a tag, an object size, or an `And` of those.
+- A document S3 refuses is refused with S3's error. A rule with no ID is given one, as S3 does.
+- `Transition`, `NoncurrentVersionTransition` and `AbortIncompleteMultipartUpload` are refused with
+  `NotImplemented` and the reason, never accepted and left undone. The platform has one storage class,
+  and the object store has no per-bucket rule for incomplete uploads.
+- The calls are authorized as `s3:PutLifecycleConfiguration` (put and delete) and
+  `s3:GetLifecycleConfiguration` on the bucket. A platform bucket's rules can be read but are never changed
+  through the API.
+
 ### Fixed — a node under pressure keeps its load balancer addresses on the network
 - The MetalLB speaker, which announces load balancer addresses, now runs as a node-critical agent, like
   kube-proxy. It used to run at default priority, so a node that ran low on disk could evict it. Every

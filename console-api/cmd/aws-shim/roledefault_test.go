@@ -516,6 +516,17 @@ func roleDoorCases() []roleDoorCase {
 				defer cancel()
 				return serveWith(h, httptest.NewRequest(http.MethodGet, "http://shim/", nil).WithContext(ctx), c)
 			}},
+		// A bucket's lifecycle configuration is checked on the bucket (Bucket::logs), the get and the put
+		// each under its own action.
+		{door: "s3", op: "GetBucketLifecycleConfiguration", action: "s3:GetLifecycleConfiguration", resType: "Bucket", resName: "logs", denyCode: "AccessDenied",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				return serveS3Door(t, a, c, httptest.NewRequest(http.MethodGet, "http://shim/logs?lifecycle", nil))
+			}},
+		{door: "s3", op: "PutBucketLifecycleConfiguration", action: "s3:PutLifecycleConfiguration", resType: "Bucket", resName: "logs", denyCode: "AccessDenied",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				return serveS3Door(t, a, c, httptest.NewRequest(http.MethodPut, "http://shim/logs?lifecycle",
+					strings.NewReader(`<LifecycleConfiguration><Rule><Filter/><Status>Enabled</Status><Expiration><Days>7</Days></Expiration></Rule></LifecycleConfiguration>`)))
+			}},
 		// --- SES v2 (signing name email; the same handler and actions as v1, under /v2/email/) ---
 		{door: "email", op: "GetAccount", action: "ses:GetAccount", resType: "Identity", denyCode: "AccessDeniedException",
 			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
@@ -851,4 +862,18 @@ func elbRoleFixture(t *testing.T, a *dataplaneauthz.Checker) *elbHandler {
 	ec2H, _ := ec2Fixture(t)
 	ec2H.door.authz = a
 	return newELBHandler(ec2H, fake.NewSimpleClientset(), "shim-ns", "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+// serveS3Door serves req through the S3 front door against an object store that is not there: an
+// allowed request ends at the store, a refused one at the authorization before it.
+func serveS3Door(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims, req *http.Request) *httptest.ResponseRecorder {
+	t.Helper()
+	mc, err := minio.New("127.0.0.1:1", &minio.Options{Creds: credentials.NewStaticV4("a", "b", "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &s3Handler{cs: csWithSAR(true), mc: mc, authzNS: "default", authz: a, logger: discardLogger()}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	return serveWith(h, req.WithContext(ctx), c)
 }

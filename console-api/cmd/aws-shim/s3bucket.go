@@ -102,6 +102,12 @@ func decodeTarget(method, bucket, key string, q url.Values) (s3op, bool) {
 			return s3op{kind: "delete-bucket-ownership-controls", bucket: bucket, write: true}, true
 		case sub == "policy" && method == http.MethodGet:
 			return s3op{kind: "get-bucket-policy", bucket: bucket}, true
+		case sub == "lifecycle" && method == http.MethodGet:
+			return s3op{kind: "get-bucket-lifecycle-configuration", bucket: bucket}, true
+		case sub == "lifecycle" && method == http.MethodPut:
+			return s3op{kind: "put-bucket-lifecycle-configuration", bucket: bucket, write: true}, true
+		case sub == "lifecycle" && method == http.MethodDelete:
+			return s3op{kind: "delete-bucket-lifecycle", bucket: bucket, write: true}, true
 		case sub == "publicAccessBlock" && method == http.MethodGet:
 			return s3op{kind: "get-public-access-block", bucket: bucket}, true
 		case sub == "publicAccessBlock" && method == http.MethodPut:
@@ -182,6 +188,10 @@ func (op s3op) action() string {
 		return "s3:PutBucketOwnershipControls"
 	case "get-bucket-policy":
 		return "s3:GetBucketPolicy"
+	case "get-bucket-lifecycle-configuration":
+		return "s3:GetLifecycleConfiguration"
+	case "put-bucket-lifecycle-configuration", "delete-bucket-lifecycle": // AWS authorizes the delete as the put
+		return "s3:PutLifecycleConfiguration"
 	case "get-public-access-block":
 		return "s3:GetBucketPublicAccessBlock"
 	case "put-public-access-block", "delete-public-access-block": // AWS authorizes the delete as the put

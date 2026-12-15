@@ -348,7 +348,7 @@ create on its own API's front door):
 | Organizations | `organizations` | 7: CreateAccount, DescribeAccount, DescribeCreateAccountStatus, DescribeOrganization, ListAccounts, ListAccountsForParent, ListRoots | 0 |
 | RDS | `rds` | 9: CreateDBInstance, CreateDBSnapshot, DeleteDBInstance, DeleteDBSnapshot, DescribeDBInstances, DescribeDBSnapshots, ModifyDBInstance, RebootDBInstance, RestoreDBInstanceFromDBSnapshot; recognized and refused: AddTagsToResource, CreateDBInstanceReadReplica, ListTagsForResource, RemoveTagsFromResource, RestoreDBInstanceToPointInTime | 1 |
 | Route 53 Resolver | `route53resolver` | 33: AssociateFirewallRuleGroup, AssociateResolverQueryLogConfig, CreateFirewallDomainList, CreateFirewallRule, CreateFirewallRuleGroup, CreateResolverQueryLogConfig, DeleteFirewallDomainList, DeleteFirewallRule, DeleteFirewallRuleGroup, DeleteResolverQueryLogConfig, DisassociateFirewallRuleGroup, DisassociateResolverQueryLogConfig, GetFirewallConfig, GetFirewallDomainList, GetFirewallRuleGroup, GetFirewallRuleGroupAssociation, GetResolverQueryLogConfig, GetResolverQueryLogConfigAssociation, ListFirewallConfigs, ListFirewallDomainLists, ListFirewallDomains, ListFirewallRuleGroupAssociations, ListFirewallRuleGroups, ListFirewallRules, ListResolverQueryLogConfigAssociations, ListResolverQueryLogConfigs, ListTagsForResource, TagResource, UntagResource, UpdateFirewallConfig, UpdateFirewallDomains, UpdateFirewallRule, UpdateFirewallRuleGroupAssociation; recognized and refused: ImportFirewallDomains, ListFirewallRuleTypes | 0 |
-| S3 | `s3` | 36: AbortMultipartUpload, CompleteMultipartUpload, CopyObject, CreateBucket, CreateMultipartUpload, DeleteBucket, DeleteBucketOwnershipControls, DeleteBucketTagging, DeleteObject, DeleteObjectTagging, DeleteObjects, DeletePublicAccessBlock, GetBucketEncryption, GetBucketLocation, GetBucketOwnershipControls, GetBucketPolicy, GetBucketTagging, GetBucketVersioning, GetObject, GetObjectTagging, GetPublicAccessBlock, HeadBucket, HeadObject, ListBuckets, ListMultipartUploads, ListObjectVersions, ListObjects, ListParts, PutBucketOwnershipControls, PutBucketTagging, PutBucketVersioning, PutObject, PutObjectTagging, PutPublicAccessBlock, UploadPart, UploadPartCopy | 2 |
+| S3 | `s3` | 39: AbortMultipartUpload, CompleteMultipartUpload, CopyObject, CreateBucket, CreateMultipartUpload, DeleteBucket, DeleteBucketLifecycle, DeleteBucketOwnershipControls, DeleteBucketTagging, DeleteObject, DeleteObjectTagging, DeleteObjects, DeletePublicAccessBlock, GetBucketEncryption, GetBucketLifecycleConfiguration, GetBucketLocation, GetBucketOwnershipControls, GetBucketPolicy, GetBucketTagging, GetBucketVersioning, GetObject, GetObjectTagging, GetPublicAccessBlock, HeadBucket, HeadObject, ListBuckets, ListMultipartUploads, ListObjectVersions, ListObjects, ListParts, PutBucketLifecycleConfiguration, PutBucketOwnershipControls, PutBucketTagging, PutBucketVersioning, PutObject, PutObjectTagging, PutPublicAccessBlock, UploadPart, UploadPartCopy | 2 |
 | Secrets Manager | `secretsmanager` | 13: CreateSecret, DeleteSecret, DescribeSecret, GetRandomPassword, GetSecretValue, ListSecretVersionIds, ListSecrets, PutSecretValue, RestoreSecret, TagResource, UntagResource, UpdateSecret, UpdateSecretVersionStage; recognized and refused: CancelRotateSecret, RotateSecret | 1 |
 | Service Quotas | `servicequotas` | 9: GetAWSDefaultServiceQuota, GetRequestedServiceQuotaChange, GetServiceQuota, ListAWSDefaultServiceQuotas, ListRequestedServiceQuotaChangeHistory, ListRequestedServiceQuotaChangeHistoryByQuota, ListServiceQuotas, ListServices, RequestServiceQuotaIncrease | 0 |
 | SES | `ses` | 12: CreateEmailIdentity, DeleteEmailIdentity, GetAccount, GetEmailIdentity, GetIdentityVerificationAttributes, GetSendQuota, GetSendStatistics, ListEmailIdentities, ListIdentities, SendBulkEmail, SendEmail, SendRawEmail; recognized and refused: VerifyDomainIdentity, VerifyEmailIdentity | 0 |
@@ -404,8 +404,37 @@ blocked but its policy public. `PutPublicAccessBlock` accepts that configuration
 it is refused (`NotImplemented`, with the reason), never accepted and then ignored, and so is
 `DeletePublicAccessBlock`. Each is authorized as
 its AWS action (`s3:GetBucketVersioning`, `s3:ListBucketVersions`, `s3:GetObjectVersion`,
-`s3:PutBucketTagging`, `s3:GetBucketPublicAccessBlock`, `s3:PutBucketPublicAccessBlock` …). Any other sub-resource (`?acl`, `?policy`, `?lifecycle`, object tagging
-writes …) is `NotImplemented` rather than being answered as a listing or an object read.
+`s3:PutBucketTagging`, `s3:GetBucketPublicAccessBlock`, `s3:PutBucketPublicAccessBlock` …). Any other sub-resource (`?acl`, `?policy`, `?cors`, object
+ACLs …) is `NotImplemented` rather than being answered as a listing or an object read.
+
+**Lifecycle rules.** `PutBucketLifecycleConfiguration`, `GetBucketLifecycleConfiguration` and
+`DeleteBucketLifecycle` work as they do on S3. `aws s3api put-bucket-lifecycle-configuration`, Terraform's
+`aws_s3_bucket_lifecycle_configuration` and an SDK all use them unchanged. The rules run in the object
+store, unattended, as S3's do, and they cover what the store carries out:
+
+- `Expiration` by `Days`, by `Date`, or `ExpiredObjectDeleteMarker`.
+- `NoncurrentVersionExpiration` by `NoncurrentDays`, optionally keeping `NewerNoncurrentVersions`.
+- A `Filter` on a prefix, a tag, an object size, or an `And` of two or more of these. The legacy
+  rule-level `Prefix` also works.
+
+The put replaces the bucket's whole configuration, as on S3, and is checked as S3 checks it. A rule with
+no ID is given one, a base64-encoded random identifier. A document S3 would refuse gets S3's error:
+`MalformedXML`, or `InvalidArgument` for a zero `Days`, a `Date` not at midnight GMT, or a repeated rule ID.
+A `Content-MD5` or `x-amz-checksum-*` header is verified.
+
+A rule asking for something the store does not do is refused with `NotImplemented` and the reason, never
+accepted and left undone:
+
+- `Transition` and `NoncurrentVersionTransition`: the platform has one storage class, `STANDARD`, so there
+  is no other class to move objects to.
+- `AbortIncompleteMultipartUpload`.
+
+A bucket with no rules answers `NoSuchLifecycleConfiguration`. The put and the delete are authorized as
+`s3:PutLifecycleConfiguration` and the get as `s3:GetLifecycleConfiguration`, all on the bucket. A platform
+bucket's rules, such as the audit trail's retention, belong to the platform: an administrator can read them,
+but the API never replaces or removes them. If a `kind: Bucket` or a stack declares the bucket's lifecycle
+rules, those rules are put back the next time that resource changes. On AWS, a CloudFormation stack update
+likewise overwrites a bucket's rules.
 
 **`CreateBucket`.** `aws s3 mb` / `CreateBucket` makes a `kind: Bucket` claim, so a bucket made through the
 API is set up, given the platform's default encryption, reaped and deleted exactly like a stack's. The
@@ -767,8 +796,8 @@ Native/neutral model first; AWS door second. See [open-appsync/README.md](../ope
 - **Single MinIO identity.** The shim acts to MinIO as one scoped, non-root service account. The checks
   above are what keep a caller to its grants. A per-request MinIO credential scoped to the caller's grants
   is not built.
-- **Not served:** object ACLs, CORS, and bucket policy and lifecycle through the API (both are set on the
-  `kind: Bucket`).
+- **Not served:** object ACLs, CORS, and setting a bucket policy through the API (it is set on the
+  `kind: Bucket`). Lifecycle rules are served (above).
 
 Each new operation or service graduates the same gated way the chaos-oracle adapters do: built →
 exercised → proven by the probe → counted.

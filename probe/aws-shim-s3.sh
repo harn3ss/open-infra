@@ -22,11 +22,14 @@
 #     encryption when that is on; re-creating your own bucket answers 200 (us-east-1); `aws s3 rb` removes
 #     it and its kind: Bucket claim; a client configured for another region creates one too (its region is
 #     the LocationConstraint), and a constraint naming yet another region is refused
+#   - lifecycle rules put on a bucket read back as sent (a rule sent without an ID is given one), S3's
+#     refusal of a 0-day expiry and the refusal of a transition hold, and delete-bucket-lifecycle removes them
 # and the two NEGATIVES that are the whole point ("prove the no"):
 #   - a request with a valid key ID but a WRONG secret is REJECTED (SignatureDoesNotMatch) — auth
 #     actually fires; naming a key is not enough
 #   - a valid key whose owner lacks write permission is DENIED (AccessDenied) — the boundary fires
 #   - CreateBucket of a platform bucket's name is BucketAlreadyExists, and a reader's is AccessDenied
+#   - a reader may read a bucket's lifecycle rules but its put and delete of them are AccessDenied
 #   - a policy on a key prefix (Bucket::<bucket>/scoped/*) reaches only those keys: another key, a copy
 #     whose source is outside the prefix, and a listing of the bucket are AccessDenied
 #   - a platform bucket is AccessDenied to a non-admin
@@ -424,6 +427,47 @@ printf '%s' "$ERR" | grep -q NotImplemented || fail "loosening public access: wa
 ERR="$(awsq "$RAK" "$RSK" put-public-access-block --bucket "$MB_BUCKET" --public-access-block-configuration "$ALL_ON" 2>&1 >/dev/null || true)"
 printf '%s' "$ERR" | grep -q AccessDenied || fail "a reader's put-public-access-block: want AccessDenied, got: $ERR"
 log "  ✓ all four settings on; blocking everything is accepted, loosening refused; a reader's change is AccessDenied"
+# Lifecycle rules: none at first; a put of two rules (one without an ID) reads back as sent, the second
+# given an ID; S3's refusals; a transition refused with the reason; a reader may read but not change them;
+# the delete removes them.
+log "lifecycle rules on the new bucket"
+ERR="$(awsq "$WAK" "$WSK" get-bucket-lifecycle-configuration --bucket "$MB_BUCKET" 2>&1 >/dev/null || true)"
+printf '%s' "$ERR" | grep -q NoSuchLifecycleConfiguration \
+  || fail "get-bucket-lifecycle-configuration with no rules: want NoSuchLifecycleConfiguration, got: $ERR"
+LC='{"Rules":[{"ID":"expire-jobs","Filter":{"Prefix":"jobs/"},"Status":"Enabled","Expiration":{"Days":14},"NoncurrentVersionExpiration":{"NoncurrentDays":3}},{"Filter":{"And":{"Prefix":"tmp/","Tags":[{"Key":"scratch","Value":"yes"}]}},"Status":"Enabled","Expiration":{"Days":1}}]}'
+awsq "$WAK" "$WSK" put-bucket-lifecycle-configuration --bucket "$MB_BUCKET" --lifecycle-configuration "$LC" \
+  >/dev/null 2>"$WORK/lc.err" || fail "put-bucket-lifecycle-configuration failed: $(cat "$WORK/lc.err")"
+awsq "$RAK" "$RSK" get-bucket-lifecycle-configuration --bucket "$MB_BUCKET" --output json >"$WORK/lc.json" 2>&1 \
+  || fail "a reader's get-bucket-lifecycle-configuration failed: $(cat "$WORK/lc.json")"
+python3 -I - "$WORK/lc.json" <<'PY' || fail "get-bucket-lifecycle-configuration did not read back the rules: $(head -c 600 "$WORK/lc.json")"
+import json, sys
+r = json.load(open(sys.argv[1]))["Rules"]
+assert len(r) == 2, r
+a, b = r
+assert a["ID"] == "expire-jobs" and a["Filter"] == {"Prefix": "jobs/"} and a["Status"] == "Enabled", a
+assert a["Expiration"] == {"Days": 14} and a["NoncurrentVersionExpiration"]["NoncurrentDays"] == 3, a
+assert b["ID"] and b["ID"] != "expire-jobs", b
+assert b["Filter"]["And"]["Prefix"] == "tmp/" and b["Filter"]["And"]["Tags"] == [{"Key": "scratch", "Value": "yes"}], b
+assert b["Expiration"] == {"Days": 1}, b
+PY
+ERR="$(awsq "$WAK" "$WSK" put-bucket-lifecycle-configuration --bucket "$MB_BUCKET" \
+  --lifecycle-configuration '{"Rules":[{"ID":"zero","Filter":{},"Status":"Enabled","Expiration":{"Days":0}}]}' 2>&1 >/dev/null || true)"
+printf '%s' "$ERR" | grep -q InvalidArgument || fail "an Expiration of 0 days: want InvalidArgument, got: $ERR"
+ERR="$(awsq "$WAK" "$WSK" put-bucket-lifecycle-configuration --bucket "$MB_BUCKET" \
+  --lifecycle-configuration '{"Rules":[{"ID":"cold","Filter":{},"Status":"Enabled","Transitions":[{"Days":30,"StorageClass":"GLACIER"}]}]}' 2>&1 >/dev/null || true)"
+printf '%s' "$ERR" | grep -q NotImplemented || fail "a lifecycle transition: want NotImplemented with the reason, got: $ERR"
+ERR="$(awsq "$RAK" "$RSK" put-bucket-lifecycle-configuration --bucket "$MB_BUCKET" --lifecycle-configuration "$LC" 2>&1 >/dev/null || true)"
+printf '%s' "$ERR" | grep -q AccessDenied || fail "a reader's put-bucket-lifecycle-configuration: want AccessDenied, got: $ERR"
+ERR="$(awsq "$RAK" "$RSK" delete-bucket-lifecycle --bucket "$MB_BUCKET" 2>&1 >/dev/null || true)"
+printf '%s' "$ERR" | grep -q AccessDenied || fail "a reader's delete-bucket-lifecycle: want AccessDenied, got: $ERR"
+grep -q '"expire-jobs"' <(awsq "$WAK" "$WSK" get-bucket-lifecycle-configuration --bucket "$MB_BUCKET" --output json 2>&1) \
+  || fail "the rules changed after refused requests"
+awsq "$WAK" "$WSK" delete-bucket-lifecycle --bucket "$MB_BUCKET" >/dev/null 2>"$WORK/lcdel.err" \
+  || fail "delete-bucket-lifecycle failed: $(cat "$WORK/lcdel.err")"
+ERR="$(awsq "$WAK" "$WSK" get-bucket-lifecycle-configuration --bucket "$MB_BUCKET" 2>&1 >/dev/null || true)"
+printf '%s' "$ERR" | grep -q NoSuchLifecycleConfiguration \
+  || fail "get-bucket-lifecycle-configuration after delete-bucket-lifecycle: want NoSuchLifecycleConfiguration, got: $ERR"
+log "  ✓ rules put and read back (an ID given to the rule sent without one); 0 days InvalidArgument; a transition NotImplemented; a reader reads but may not change them (AccessDenied); delete removes them"
 # A bucket whose kind: Bucket carries spec.policy (PROBE_POLICY_BUCKET, optional) answers that document.
 if [ -n "${PROBE_POLICY_BUCKET:-}" ]; then
   awsq "$WAK" "$WSK" get-bucket-policy --bucket "$PROBE_POLICY_BUCKET" --query Policy --output text >"$WORK/pol.json" 2>&1 \
@@ -474,4 +518,4 @@ for k in probe.txt chunk.txt big.bin big-copy.bin probe-copy.txt del/r.txt scope
 done
 
 echo
-echo "✓ PASS — aws-shim S3 surface is byte-faithful (multipart and copies included), serves pre-signed URLs, batch-deletes key by key, creates and removes buckets, and enforces auth, the write boundary, object-level grants and the platform-bucket fence."
+echo "✓ PASS — aws-shim S3 surface is byte-faithful (multipart and copies included), serves pre-signed URLs, batch-deletes key by key, creates and removes buckets, sets lifecycle rules, and enforces auth, the write boundary, object-level grants and the platform-bucket fence."

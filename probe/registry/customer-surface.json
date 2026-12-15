@@ -7025,7 +7025,7 @@
     "s3": {
       "actions": 1,
       "class": "aws",
-      "operations": 36,
+      "operations": 39,
       "service": "S3",
       "tier": "proven"
     },

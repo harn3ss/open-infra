@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -41,6 +42,9 @@ func TestS3Decode_Subresources(t *testing.T) {
 		{"DELETE", "/b?tagging", true, "delete-bucket-tagging", "", true},
 		{"GET", "/b?location", true, "get-bucket-location", "", false},
 		{"GET", "/b?policy", true, "get-bucket-policy", "", false},
+		{"GET", "/b?lifecycle", true, "get-bucket-lifecycle-configuration", "", false},
+		{"PUT", "/b?lifecycle", true, "put-bucket-lifecycle-configuration", "", true},
+		{"DELETE", "/b?lifecycle", true, "delete-bucket-lifecycle", "", true},
 		{"DELETE", "/b", true, "delete-bucket", "", true},
 		{"GET", "/b?list-type=2&prefix=x", true, "list-objects", "", false},
 		{"GET", "/b/k?versionId=v1", true, "get", "v1", false},
@@ -51,7 +55,8 @@ func TestS3Decode_Subresources(t *testing.T) {
 		// sub-resources the shim does not serve are refused, never mistaken for a listing or a GET
 		{"GET", "/b?acl", false, "", "", false},
 		{"PUT", "/b?policy", false, "", "", false},
-		{"PUT", "/b?lifecycle", false, "", "", false},
+		{"PUT", "/b?cors", false, "", "", false},
+		{"PUT", "/b/k?lifecycle", false, "", "", false}, // lifecycle is the bucket's, never an object's
 		// DeleteObjects is a POST ?delete on the bucket; a GET or PUT ?delete is not an operation
 		{"GET", "/b?delete", false, "", "", false},
 		{"PUT", "/b?delete", false, "", "", false},
@@ -95,6 +100,9 @@ func TestS3OpAction(t *testing.T) {
 		{kind: "put-bucket-tagging"}:                    "s3:PutBucketTagging",
 		{kind: "delete-bucket-tagging"}:                 "s3:PutBucketTagging",
 		{kind: "get-bucket-location"}:                   "s3:GetBucketLocation",
+		{kind: "get-bucket-lifecycle-configuration"}:    "s3:GetLifecycleConfiguration",
+		{kind: "put-bucket-lifecycle-configuration"}:    "s3:PutLifecycleConfiguration",
+		{kind: "delete-bucket-lifecycle"}:               "s3:PutLifecycleConfiguration",
 		{kind: "delete-bucket", write: true}:            "s3:DeleteBucket",
 		{kind: "list-objects"}:                          "s3:ListBucket",
 		{kind: "put", write: true}:                      "s3:PutObject",
@@ -123,13 +131,14 @@ type fakeS3 struct {
 	tags       map[string]string // bucket -> raw Tagging XML ("" = none)
 	encryption map[string]string // bucket -> default SSE algorithm ("" = none)
 	policies   map[string]string // bucket -> policy JSON ("" = none)
+	lifecycle  map[string]string // bucket -> raw LifecycleConfiguration XML ("" = none)
 	removed    []string
 }
 
 type fakeVersion struct{ key, id string }
 
 func newFakeS3() *fakeS3 {
-	return &fakeS3{buckets: map[string]bool{}, objects: map[string][]fakeVersion{}, versioning: map[string]string{}, tags: map[string]string{}, encryption: map[string]string{}, policies: map[string]string{}}
+	return &fakeS3{buckets: map[string]bool{}, objects: map[string][]fakeVersion{}, versioning: map[string]string{}, tags: map[string]string{}, encryption: map[string]string{}, policies: map[string]string{}, lifecycle: map[string]string{}}
 }
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +153,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, hasLocation := q["location"]
 	_, hasEncryption := q["encryption"]
 	_, hasPolicy := q["policy"]
+	_, hasLifecycle := q["lifecycle"]
 	notFound := func() {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`<Error><Code>NoSuchBucket</Code><Message>no</Message></Error>`))
@@ -201,6 +211,19 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(f.policies[bucket]))
+	case hasLifecycle && r.Method == http.MethodGet:
+		if f.lifecycle[bucket] == "" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`<Error><Code>NoSuchLifecycleConfiguration</Code><Message>none</Message></Error>`))
+			return
+		}
+		_, _ = w.Write([]byte(f.lifecycle[bucket]))
+	case hasLifecycle && r.Method == http.MethodPut:
+		b, _ := io.ReadAll(r.Body)
+		f.lifecycle[bucket] = string(b)
+	case hasLifecycle && r.Method == http.MethodDelete:
+		f.lifecycle[bucket] = ""
+		w.WriteHeader(http.StatusNoContent)
 	case hasTagging && r.Method == http.MethodGet:
 		if f.tags[bucket] == "" {
 			w.WriteHeader(http.StatusNotFound)
