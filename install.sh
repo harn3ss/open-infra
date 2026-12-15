@@ -346,6 +346,12 @@ if [ -z "$METALLB_POOL" ]; then
 else
   LOG "configuring MetalLB pool: $METALLB_POOL"
   RUN "$KUBECTL apply -f https://raw.githubusercontent.com/metallb/metallb/v0.14.8/config/manifests/metallb-native.yaml"
+  # The speaker is what puts LoadBalancer addresses on the network, and for a Service with
+  # externalTrafficPolicy: Local only the nodes running its endpoints announce it, often just one.
+  # The upstream manifest leaves the speaker at default priority, so a node under disk or memory
+  # pressure would evict it and take those addresses offline. Run it as a node-critical agent,
+  # like kube-proxy: the kubelet never evicts it under node pressure and always admits it.
+  RUN "$KUBECTL -n metallb-system patch ds speaker --type merge -p '{\"spec\":{\"template\":{\"spec\":{\"priorityClassName\":\"system-node-critical\"}}}}'"
   RUN "$KUBECTL -n metallb-system wait --for=condition=available deploy/controller --timeout=120s || true"
   # The pool/L2Advertisement carry your LAN IPs, so they are rendered at runtime, not committed.
   if [ "$DRY_RUN" = 1 ]; then

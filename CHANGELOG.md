@@ -6,6 +6,16 @@ the product's public contract.
 
 ## Unreleased
 
+### Fixed — a node under pressure keeps its load balancer addresses on the network
+- The MetalLB speaker, which announces load balancer addresses, now runs as a node-critical agent, like
+  kube-proxy. It used to run at default priority, so a node that ran low on disk could evict it. Every
+  address only that node announced then went off the network until someone restarted the speaker by hand.
+  That covers any Service with `externalTrafficPolicy: Local` whose endpoints all sit on that node, the
+  ingress among them.
+- `install.sh` sets the priority. An installed cluster picks it up with
+  `kubectl -n metallb-system patch ds speaker --type merge -p '{"spec":{"template":{"spec":{"priorityClassName":"system-node-critical"}}}}'`.
+  This restarts each speaker once.
+
 ### Fixed — a user pool reserves the memory it uses
 - A `kind: UserPool`'s server now reserves 1 GiB of memory and is capped at 1.5 GiB. Before, it reserved
   nothing and had no cap, so its Java heap was sized from the whole node's memory: an idle pool could grow
