@@ -44,7 +44,7 @@ var SupportedActions = map[string]map[string]bool{
 		"ImportKeyPair": true, "CreateKeyPair": true, "DeleteKeyPair": true, "DeleteVolume": true,
 		"DescribeInternetGateways": true, "DescribeRouteTables": true, "DescribeNetworkAcls": true, "DescribeVpcEndpoints": true,
 		"DescribeNetworkInterfaces": true, "CreateFlowLogs": true, "DescribeFlowLogs": true, "DeleteFlowLogs": true,
-		"GetConsoleOutput": true, "GetConsoleScreenshot": true,
+		"GetConsoleOutput": true, "GetConsoleScreenshot": true, "DescribeInstanceAttribute": true, "ModifyInstanceAttribute": true,
 		// The default VPC's main route table: a route to a Network Firewall endpoint.
 		"CreateRoute": true, "DeleteRoute": true,
 		"GetSerialConsoleAccessStatus": true, "EnableSerialConsoleAccess": true, "DisableSerialConsoleAccess": true,

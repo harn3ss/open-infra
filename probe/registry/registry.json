@@ -581,6 +581,7 @@
         "DescribeFlowLogs",
         "DescribeImageAttribute",
         "DescribeImages",
+        "DescribeInstanceAttribute",
         "DescribeInstanceTypes",
         "DescribeInstances",
         "DescribeInternetGateways",
@@ -601,6 +602,7 @@
         "GetSerialConsoleAccessStatus",
         "ImportKeyPair",
         "ModifyImageAttribute",
+        "ModifyInstanceAttribute",
         "RebootInstances",
         "ResetImageAttribute",
         "StartInstances",
@@ -1771,7 +1773,7 @@
     "excRead": 0,
     "excepted": 0,
     "flattened": 0,
-    "operations": 691,
+    "operations": 693,
     "planOnly": 11,
     "refused": 11,
     "services": 34,
@@ -2587,6 +2589,7 @@
       "kind": "VirtualMachine",
       "namespace": "AWS::EC2",
       "readCalls": [
+        "DescribeInstanceAttribute",
         "DescribeInstanceTypes",
         "DescribeInstances"
       ],

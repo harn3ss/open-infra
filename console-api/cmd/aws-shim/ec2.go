@@ -100,6 +100,9 @@ var ec2Ops = map[string]ec2Op{
 	"StopInstances":             {"Instance", "update"},
 	"RebootInstances":           {"Instance", "update"},
 	"GetConsoleOutput":          {"Instance", "get"},
+	// An instance's attributes: its user data changed while it is stopped (ec2_instance_attributes.go).
+	"DescribeInstanceAttribute": {"Instance", "get"},
+	"ModifyInstanceAttribute":   {"Instance", "update"},
 	"GetConsoleScreenshot":      {"Instance", "get"},
 	// EC2 Serial Console's account setting (ec2_serial_access.go).
 	"GetSerialConsoleAccessStatus": {"Account", "get"},
@@ -233,6 +236,12 @@ func (h *ec2Handler) serve(w http.ResponseWriter, r *http.Request, claims iam.Cl
 		h.consoleOp(ctx, w, r, claims, op, requestID)
 		return
 	}
+	if ec2InstanceAttrOp(op) {
+		// Authorized on the named instance, then read or changed in the caller's account
+		// (ec2_instance_attributes.go).
+		h.instanceAttrOp(ctx, w, r, claims, op, requestID)
+		return
+	}
 	if ec2InstanceStateOp(op) {
 		// Authorized on each named instance (an assumed role's grant on one instance is enough for it, as on
 		// AWS), then DryRun answered, inside (ec2_instances.go).
@@ -357,7 +366,7 @@ func ec2ScopeName(op string, form url.Values) string {
 		return form.Get("VolumeId")
 	case "DeleteFlowLogs":
 		return form.Get("FlowLogId.1") // each other one is authorized before anything is deleted (deleteFlowLogs)
-	case "CreateImage":
+	case "CreateImage", "DescribeInstanceAttribute", "ModifyInstanceAttribute":
 		return form.Get("InstanceId") // the instance it images; tags are ec2:CreateTags on the new image (createImage)
 	case "DeregisterImage", "DescribeImageAttribute", "ModifyImageAttribute", "ResetImageAttribute":
 		return form.Get("ImageId")
