@@ -356,7 +356,16 @@ type cover struct {
 	set        rset
 	except     rset // NotResource: every name except these (set.all is then true)
 	unmappable bool // a pattern that could name this kind but cannot be read as claim names
-	nameScoped bool // limited to names, for a verb whose request carries none (create)
+	nameScoped bool // limited to names (in set), for a verb whose authorization request carries none (create)
+}
+
+// everyName is a cover's set without the names an authorization request cannot carry: what an Allow on a
+// create may grant (its request has no name to limit it to).
+func (c cover) everyName() rset {
+	if c.nameScoped {
+		return rset{all: c.set.all}
+	}
+	return c.set
 }
 
 func (k kindCtx) coverFor(st policyengine.Statement, mode verbMode) cover {
@@ -398,8 +407,7 @@ func (k kindCtx) coverFor(st policyengine.Statement, mode verbMode) cover {
 		}
 		if n, isGlob, ok := k.nameOf(p); ok {
 			if mode == modeCreate {
-				c.nameScoped = true
-				continue
+				c.nameScoped = true // the names are kept for a Deny, which admission checks by name
 			}
 			if isGlob {
 				c.set.addGlob(n)
@@ -530,10 +538,13 @@ func compilePrincipal(in Input, accts map[string][]string, p Principal) principa
 				if conditional {
 					drop(label + " " + action + ": a conditional Deny applies unconditionally (the control plane carries no condition keys)")
 				}
-				if c.unmappable || c.nameScoped || !c.except.empty() {
+				if c.unmappable || !c.except.empty() {
 					deny.all = true
 					drop(label + " " + action + ": a Deny the control plane cannot limit to names applies to every name")
 				} else {
+					// A create's names hold at admission, which asks again with the new object's name
+					// (platform/security/create-by-name.yaml): a Deny on one resource never stops creating
+					// another, as on AWS.
 					deny.union(c.set)
 				}
 				continue
@@ -547,10 +558,10 @@ func compilePrincipal(in Input, accts map[string][]string, p Principal) principa
 			if c.unmappable {
 				drop(label + " " + action + ": an Allow on resources that cannot be read as claim names is dropped")
 			}
-			if c.nameScoped {
+			if c.nameScoped && !c.set.all {
 				drop(label + " " + action + ": an Allow limited to names is dropped for a verb whose request carries no name")
 			}
-			allow.union(c.set)
+			allow.union(c.everyName())
 			except.union(c.except)
 		}
 		if hasBoundary {
@@ -565,17 +576,17 @@ func compilePrincipal(in Input, accts map[string][]string, p Principal) principa
 				}
 				c := kc.coverFor(st, mode)
 				if st.Effect == policyengine.Deny {
-					if c.unmappable || c.nameScoped || !c.except.empty() {
+					if c.unmappable || !c.except.empty() {
 						bdeny.all = true
 					} else {
-						bdeny.union(c.set)
+						bdeny.union(c.set) // a create's names hold at admission, as above
 					}
 					continue
 				}
-				if conditional || c.unmappable || c.nameScoped || !c.except.empty() {
+				if conditional || c.unmappable || !c.except.empty() {
 					continue // narrower: the boundary allows less
 				}
-				ballow.union(c.set)
+				ballow.union(c.everyName())
 			}
 			narrowed := intersect(allow, ballow)
 			if !allow.empty() && narrowed.empty() {

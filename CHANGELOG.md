@@ -43,6 +43,13 @@ the product's public contract.
   `s3:GetLifecycleConfiguration` on the bucket. A platform bucket's rules can be read but are never changed
   through the API.
 
+### Fixed — a Deny on named resources no longer blocks creating other resources
+- An IAM Deny that names resources now stops only those resources, as on AWS. Before, a Deny on a create
+  action applied to every name, so `Deny ec2:*` on one security group refused creating any security
+  group or instance at all.
+- The check happens when the resource is created, against the new resource's name
+  (`platform/security/create-by-name.yaml`), for every resource kind an IAM principal creates.
+
 ### Fixed — a node under pressure keeps its load balancer addresses on the network
 - The MetalLB speaker, which announces load balancer addresses, now runs as a node-critical agent, like
   kube-proxy. It used to run at default priority, so a node that ran low on disk could evict it. Every

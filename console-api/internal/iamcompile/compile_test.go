@@ -231,6 +231,44 @@ func TestCompile_DenyIsExactInTheCorpusAndKeepsRBACOut(t *testing.T) {
 	}
 }
 
+// AWS decides a create on the new resource's ARN, so a Deny on one resource never stops creating another.
+// A create's authorization request carries no name: the corpus allows it there and keeps the Deny on the
+// names it covers, which the admission policy (platform/security/create-by-name.yaml) asks about with the
+// new object's name.
+func TestCompile_ADenyOnNamesLeavesOtherCreatesAlone(t *testing.T) {
+	d := doc(t, "p", `{"Statement":[
+		{"Effect":"Allow","Action":"*","Resource":"*"},
+		{"Effect":"Deny","Action":"ec2:*","Resource":["arn:aws:ec2:us-east-1:000000000000:security-group/locked-sg",
+			"arn:aws:ec2:us-east-1:000000000000:instance/locked-*"]}]}`)
+	out := Compile(Input{World: world([]iamauthz.Policy{d}, map[string][]string{"User::alice": {"p"}}),
+		Principals: []Principal{{Kind: "User", Namespace: "open-infra-console", Name: "alice"}}})
+	c := corpusChecker(t, out)
+	for _, q := range []struct {
+		verb, resource, name string
+		want                 bool
+	}{
+		{"create", "securitygroups", "", true}, // authorization: the request has no name
+		{"create", "securitygroups", "build-1", true},
+		{"create", "securitygroups", "locked-sg", false},
+		{"update", "securitygroups", "locked-sg", false},
+		{"update", "securitygroups", "build-1", true},
+		{"create", "virtualmachines", "", true},
+		{"create", "virtualmachines", "build-1", true},
+		{"create", "virtualmachines", "locked-1", false},
+		{"delete", "virtualmachines", "locked-1", false},
+	} {
+		if got := can(c, alice, q.verb, "openinfra.dev", q.resource, "team-a", q.name); got != q.want {
+			t.Errorf("corpus %s %s %q = %v, want %v", q.verb, q.resource, q.name, got, q.want)
+		}
+	}
+	if rbacAllows(out, alice, "create", "openinfra.dev", "securitygroups", "team-a", "") {
+		t.Error("rbac: a create a Deny touches must stay out of the generated RBAC (it cannot express the Deny)")
+	}
+	if dropped := strings.Join(reportFor(out, "alice").Dropped, " "); strings.Contains(dropped, "applies to every name") {
+		t.Errorf("a Deny on names must not become a Deny on every name, got %v", reportFor(out, "alice").Dropped)
+	}
+}
+
 // A literal resource name compiles to exactly that name: the corpus id and an RBAC resourceNames rule.
 // A name pattern is corpus-only. A name on a create — whose authorization request carries no name — is
 // dropped (narrower) and reported.

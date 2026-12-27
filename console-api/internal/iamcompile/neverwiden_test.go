@@ -103,6 +103,11 @@ func TestNeverWiden(t *testing.T) {
 			{"Effect":"Deny","Action":"dynamodb:Delete*","Resource":"*","Condition":{"IpAddress":{"aws:SourceIp":"192.0.2.0/24"}}}]}`, nil, ""},
 		{"boundary", `{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`, nil, `{"Statement":[{"Effect":"Allow","Action":["s3:Get*","s3:List*","lambda:*"],"Resource":"*"}]}`},
 		{"group", adminDoc, []string{"ops"}, ""},
+		{"create-deny", `{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"},
+			{"Effect":"Deny","Action":["ec2:*","lambda:CreateFunction"],"Resource":["arn:aws:ec2:us-east-1:000000000000:security-group/prod-1",
+			"arn:aws:ec2:us-east-1:000000000000:instance/etl-*","arn:aws:lambda:us-east-1:000000000000:function:etl-*"]}]}`, nil, ""},
+		{"create-deny-boundary", adminDoc, nil, `{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"},
+			{"Effect":"Deny","Action":"ec2:CreateSecurityGroup","Resource":"arn:aws:ec2:us-east-1:000000000000:security-group/prod-1"}]}`},
 	}
 	for _, accounts := range []map[string]string{nil, {"team-a": "000000000000", "open-infra-console": "000000000000", "team-b": "912345678901"}} {
 		for _, tc := range cases {
@@ -138,13 +143,17 @@ func TestNeverWiden(t *testing.T) {
 			}
 			for _, kind := range awsaction.Kinds() {
 				e, _ := awsaction.Lookup(kind)
-				// A create's authorization request carries no name, so a corpus that allows a nameless
-				// create must have IAM allowing the create whatever the new object is called.
+				// A create's authorization request carries no name; admission then asks again with the new
+				// object's name (platform/security/create-by-name.yaml). A create the corpus allows at both
+				// must be one IAM allows for that name.
 				for _, ns := range []string{"team-a", "team-b"} {
 					if !corpus("create", e.Group, e.Resource, ns, "") {
 						continue
 					}
 					for _, name := range []string{"orders", "prod-1", "etl-nightly"} {
+						if !corpus("create", e.Group, e.Resource, ns, name) {
+							continue // refused at admission
+						}
 						action, arn, ok := awsaction.ForKind(kind, "create", name, "000000000000")
 						if !ok || !ev.Authorize(context.Background(), p, action, arn, nil).Allowed {
 							t.Errorf("%s (accounts=%v): corpus allows any create of %s in %s, but IAM denies creating %q", tc.name, accounts != nil, kind, ns, name)

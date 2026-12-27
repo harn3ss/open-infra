@@ -1,0 +1,47 @@
+# A create, decided again with the new object's name.
+#
+# AWS decides a create on the new resource's ARN, so a Deny on one resource never stops creating another
+# (Deny ec2:* on one security group leaves CreateSecurityGroup for every other group alone). A Kubernetes
+# create's authorization request carries no object name: the authorization webhook decides it on the
+# namespace alone, where a Deny limited to names cannot apply. The IAM compiler
+# (console-api/internal/iamcompile) therefore writes such a Deny on those names alone, and this policy
+# asks the authorizer again, as the requester, with the new object's name, so the Deny holds for exactly
+# the names it covers and no others.
+#
+# It applies to the account-qualified identities the console, the aws-shim and the CloudFormation front
+# door act as (openinfra:<account>:<principal>), the principals IAM policy decides, creating a claim kind.
+# A create the authorizer refused without a name never reaches it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: openinfra-create-by-name
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [openinfra.dev, iam.openinfra.dev]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: ["*"]
+  matchConditions:
+    - name: an-iam-principal
+      expression: "request.userInfo.username.matches('^openinfra:[0-9]{12}:.+')"
+    - name: named
+      expression: "has(object.metadata.name) && object.metadata.name != ''"
+  variables:
+    - name: decision
+      expression: "authorizer.requestResource.name(object.metadata.name).check('create')"
+  validations:
+    - expression: "variables.decision.allowed()"
+      reason: Forbidden
+      messageExpression: >-
+        request.userInfo.username + ' may not create ' + request.resource.resource + ' ' +
+        request.namespace + '/' + object.metadata.name + ': ' + variables.decision.reason()
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: openinfra-create-by-name
+spec:
+  policyName: openinfra-create-by-name
+  validationActions: [Deny]
