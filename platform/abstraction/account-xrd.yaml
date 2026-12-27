@@ -244,19 +244,21 @@ spec:
                         networks and private ranges stay as the subnet's network ACL keeps them. With
                         internetGateway false, the subnet's network ACL lets a routed destination leave, and a
                         destination whose firewall is not running is dropped, never let out unfiltered.
-                      x-kubernetes-validations:
-                        - rule: "self.all(r, self.filter(s, s.destinationCidrBlock == r.destinationCidrBlock).size() == 1)"
-                          message: "a route table has one route per destination"
+                      # One route per destination, as a route table has.
+                      x-kubernetes-list-type: map
+                      x-kubernetes-list-map-keys: [destinationCidrBlock]
                       items:
                         type: object
                         required: [destinationCidrBlock, vpcEndpointId]
                         properties:
                           destinationCidrBlock:
                             type: string
+                            maxLength: 18
                             pattern: '^(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}/([0-9]|[12][0-9]|3[0-2])$'
                             description: "The destination, an IPv4 CIDR block (e.g. 0.0.0.0/0 or 203.0.113.10/32)."
                           vpcEndpointId:
                             type: string
+                            maxLength: 22
                             pattern: '^vpce-[0-9a-f]{17}$'
                             description: "The firewall endpoint the destination's traffic goes to (a firewall's SyncStates Attachment EndpointId)."
                 ses:
