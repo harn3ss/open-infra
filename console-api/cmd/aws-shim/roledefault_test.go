@@ -272,6 +272,30 @@ func roleDoorCases() []roleDoorCase {
 				return serveWith(r53rTestHandler(t, a), jsonOp(r53rTargetPrefix+"ListTagsForResource",
 					`{"ResourceArn":"arn:aws:route53resolver:us-east-1:open-infra:firewall-rule-group/rslvr-frg-0123456789abcdef0"}`), c)
 			}},
+		// --- Network Firewall: one case per resource type, and a firewall's policy ---
+		{door: "network-firewall", op: "ListRuleGroups", action: "network-firewall:ListRuleGroups", resType: "StatefulRuleGroup", denyCode: "AccessDeniedException",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				return serveWith(nfwTestHandler(t, a), jsonOp(nfwTargetPrefix+"ListRuleGroups", `{}`), c)
+			}},
+		{door: "network-firewall", op: "CreateRuleGroup", action: "network-firewall:CreateRuleGroup", resType: "StatefulRuleGroup", resName: "egress-domains", denyCode: "AccessDeniedException",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				return serveWith(nfwTestHandler(t, a), jsonOp(nfwTargetPrefix+"CreateRuleGroup",
+					`{"RuleGroupName":"egress-domains","Type":"STATEFUL","Capacity":100,"RuleGroup":{"RulesSource":{"RulesSourceList":{"Targets":[".example.com"],"TargetTypes":["TLS_SNI"],"GeneratedRulesType":"ALLOWLIST"}}}}`), c)
+			}},
+		{door: "network-firewall", op: "UpdateFirewallPolicy", action: "network-firewall:UpdateFirewallPolicy", resType: "FirewallPolicy", resName: "egress", denyCode: "AccessDeniedException",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				return serveWith(nfwTestHandler(t, a), jsonOp(nfwTargetPrefix+"UpdateFirewallPolicy",
+					`{"FirewallPolicyName":"egress","UpdateToken":"t","FirewallPolicy":{"StatelessDefaultActions":["aws:forward_to_sfe"],"StatelessFragmentDefaultActions":["aws:forward_to_sfe"]}}`), c)
+			}},
+		{door: "network-firewall", op: "DescribeFirewall", action: "network-firewall:DescribeFirewall", resType: "Firewall", resName: "egress", denyCode: "AccessDeniedException",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				return serveWith(nfwTestHandler(t, a), jsonOp(nfwTargetPrefix+"DescribeFirewall",
+					`{"FirewallArn":"arn:aws:network-firewall:us-east-1:111122223333:firewall/egress"}`), c)
+			}},
+		{door: "network-firewall", op: "DeleteFirewall", action: "network-firewall:DeleteFirewall", resType: "Firewall", resName: "egress", denyCode: "AccessDeniedException",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				return serveWith(nfwTestHandler(t, a), jsonOp(nfwTargetPrefix+"DeleteFirewall", `{"FirewallName":"egress"}`), c)
+			}},
 		// --- EventBridge ---
 		{door: "events", op: "ListRules", action: "events:ListRules", resType: "Rule", denyCode: "AccessDeniedException",
 			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
@@ -384,6 +408,19 @@ func roleDoorCases() []roleDoorCase {
 				h, _, _ := structuralFixture(t)
 				h.door.authz = a
 				return ec2Call(h, c, url.Values{"Action": {"DescribeRouteTables"}})
+			}},
+		{door: "ec2", op: "CreateRoute", action: "ec2:CreateRoute", resType: "RouteTable", resName: "rtb-0123456789abcdef0", denyCode: "UnauthorizedOperation",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				h, _, _ := structuralFixture(t)
+				h.door.authz = a
+				return ec2Call(h, c, url.Values{"Action": {"CreateRoute"}, "RouteTableId": {"rtb-0123456789abcdef0"},
+					"DestinationCidrBlock": {"0.0.0.0/0"}, "VpcEndpointId": {"vpce-0123456789abcdef0"}})
+			}},
+		{door: "ec2", op: "DeleteRoute", action: "ec2:DeleteRoute", resType: "RouteTable", resName: "rtb-0123456789abcdef0", denyCode: "UnauthorizedOperation",
+			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {
+				h, _, _ := structuralFixture(t)
+				h.door.authz = a
+				return ec2Call(h, c, url.Values{"Action": {"DeleteRoute"}, "RouteTableId": {"rtb-0123456789abcdef0"}, "DestinationCidrBlock": {"0.0.0.0/0"}})
 			}},
 		{door: "ec2", op: "DescribeInternetGateways", action: "ec2:DescribeInternetGateways", resType: "InternetGateway", denyCode: "UnauthorizedOperation",
 			call: func(t *testing.T, a *dataplaneauthz.Checker, c iam.Claims) *httptest.ResponseRecorder {

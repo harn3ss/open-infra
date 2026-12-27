@@ -294,7 +294,8 @@ func (c *k8sClient) deleteOvnFip(ctx context.Context, name string) error {
 
 type Vpc struct {
 	Metadata struct {
-		Name string `json:"name"`
+		Name            string `json:"name"`
+		ResourceVersion string `json:"resourceVersion"`
 	} `json:"metadata"`
 	Spec struct {
 		PolicyRoutes []PolicyRoute `json:"policyRoutes"`
@@ -318,12 +319,18 @@ func (c *k8sClient) getVpc(ctx context.Context, name string) (*Vpc, error) {
 
 // patchVpcPolicyRoutes merge-patches the full policyRoutes list onto the VPC. A JSON
 // merge patch replaces the array wholesale, which is what we want — mergePolicyRoutes
-// has already folded in the foreign entries we must preserve.
-func (c *k8sClient) patchVpcPolicyRoutes(ctx context.Context, name string, routes []PolicyRoute) error {
+// has already folded in the foreign entries we must preserve. The patch carries the
+// resourceVersion the list was read at, so it is refused (409) if another writer changed
+// the list meanwhile, rather than dropping that writer's entries; the next pass retries.
+func (c *k8sClient) patchVpcPolicyRoutes(ctx context.Context, name, resourceVersion string, routes []PolicyRoute) error {
 	if routes == nil {
 		routes = []PolicyRoute{}
 	}
-	body, _ := json.Marshal(map[string]any{"spec": map[string]any{"policyRoutes": routes}})
+	patch := map[string]any{"spec": map[string]any{"policyRoutes": routes}}
+	if resourceVersion != "" {
+		patch["metadata"] = map[string]any{"resourceVersion": resourceVersion}
+	}
+	body, _ := json.Marshal(patch)
 	b, code, err := c.do(ctx, http.MethodPatch, ovnAPI+"/vpcs/"+name, "application/merge-patch+json", body)
 	if err != nil {
 		return err

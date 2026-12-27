@@ -393,6 +393,23 @@ func TestAccount_DefaultVPCWithoutInternetGateway(t *testing.T) {
 		a["match"] != "ip4 && ip4.dst != {10.43.0.0/16, 10.16.0.0/16, 100.64.0.0/16, 172.31.64.0/20}" {
 		t.Fatalf("its egress ACL: %v", a)
 	}
+	if got := mstr(s, "metadata", "annotations", "openinfra.dev/firewall-routes"); got != "" {
+		t.Fatalf("with no route to a firewall it opens nothing: %q", got)
+	}
+	// Routes to a Network Firewall endpoint: the ACL lets each routed public destination leave (for the
+	// router to send through the firewall), still dropping private ranges, and the subnet lists what it opened.
+	s = byKind(accountDocs(t, map[string]any{"accountId": "912345678901", "namespaces": []any{"team-a"},
+		"defaultVpc": map[string]any{"subnetCidr": "172.31.64.0/20", "internetGateway": false, "routes": []any{
+			map[string]any{"destinationCidrBlock": "0.0.0.0/0", "vpcEndpointId": "vpce-0123456789abcdef0"},
+			map[string]any{"destinationCidrBlock": "203.0.113.10/32", "vpcEndpointId": "vpce-0123456789abcdef0"}}}}, "000000000000"))["Subnet"][0]
+	acls, _ = mget(s, "spec", "acls").([]any)
+	if a := acls[0].(map[string]any); a["action"] != "drop" || a["match"] != "ip4 && ip4.dst != {10.43.0.0/16, 10.16.0.0/16, 100.64.0.0/16, 172.31.64.0/20}"+
+		" && (ip4.dst == {0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3} || ip4.dst != {0.0.0.0/0, 203.0.113.10/32})" {
+		t.Fatalf("its egress ACL with routes to a firewall: %v", a)
+	}
+	if got := mstr(s, "metadata", "annotations", "openinfra.dev/firewall-routes"); got != "0.0.0.0/0,203.0.113.10/32" {
+		t.Fatalf("the destinations it opened: %q", got)
+	}
 	// With its gateway (the default), NATed out and no ACL.
 	s = byKind(accountDocs(t, map[string]any{"accountId": "912345678901", "namespaces": []any{"team-a"},
 		"defaultVpc": map[string]any{"subnetCidr": "172.31.64.0/20"}}, "000000000000"))["Subnet"][0]

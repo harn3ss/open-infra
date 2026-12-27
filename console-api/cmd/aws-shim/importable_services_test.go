@@ -49,9 +49,10 @@ var dynamicResourceTypes = map[string][]string{
 	"cloudfront_read.go":     {"CachePolicy", "OriginRequestPolicy", "ResponseHeadersPolicy", "OriginAccessControl", "OriginAccessIdentity"},
 	"glue.go":                {"Database", "Table"},
 	"athena.go":              {"WorkGroup", "Table"},
-	"ec2.go":                 {"Instance", "Volume", "SecurityGroup", "KeyPair", "ElasticIp", "VpcFlowLog"},
+	"ec2.go":                 {"Instance", "Volume", "SecurityGroup", "KeyPair", "ElasticIp", "VpcFlowLog", "RouteTable"},
 	"eventbridge.go":         {"EventBus", "Rule"},
 	"route53resolver.go":     {"FirewallDomainList", "FirewallRuleGroup", "FirewallRuleGroupAssociation", "FirewallConfig", "ResolverQueryLogConfig"},
+	"network_firewall.go":    {"StatefulRuleGroup", "FirewallPolicy", "Firewall"},
 	"rds.go":                 {"DBInstance", "DBSnapshot"},
 	"cfn_services.go":        {"Queue", "Topic", "Parameter", "Key", "ElasticIp", "Repository", "EventBus", "LogGroup", "Secret", "Namespace", "Function"},
 	"cfn_services_doors.go":  {"Secret", "LogGroup", "Rule", "EventBus", "Repository", "Namespace"},
@@ -62,24 +63,25 @@ var dynamicResourceTypes = map[string][]string{
 
 // dynamicServices are the services of checks whose action is a variable, per file.
 var dynamicServices = map[string][]string{
-	"acm.go":             {"acm"},
-	"elbv2.go":           {"elasticloadbalancing"}, // allow: elasticloadbalancing:<op>, and AddTags for tags at creation
-	"athena.go":          {"glue"},                 // the per-table checks: glue:GetTable / glue:UpdateTable
-	"cloudwatch.go":      {"cloudwatch"},           // decideAlarm: an alarm op on one named alarm
-	"ecr_token.go":       {"ecr"},
-	"dynamo.go":          {"dynamodb"},
-	"kms.go":             {"kms"},
-	"lambda_read.go":     {"lambda"},
-	"lambda_manage.go":   {"lambda"}, // lambda:<Operation> on the function the operation names
-	"lambda_versions.go": {"lambda"}, // lambda:<Operation> on the function whose versions or aliases it changes
-	"organizations.go":   {"organizations"},
-	"rds.go":             {"rds"},
-	"s3.go":              {"s3"},
-	"ses.go":             {"ses"},
-	"sesv2.go":           {"ses"},
-	"ssm_runcommand.go":  {"ssm"},
-	"vmcommands.go":      {"ssm", "ec2messages"},
-	"cfn_services.go":    {"sqs", "sns", "ssm", "kms", "ec2", "ecr", "events", "logs", "secretsmanager", "cloudwatch", "lambda"},
+	"acm.go":              {"acm"},
+	"elbv2.go":            {"elasticloadbalancing"}, // allow: elasticloadbalancing:<op>, and AddTags for tags at creation
+	"athena.go":           {"glue"},                 // the per-table checks: glue:GetTable / glue:UpdateTable
+	"cloudwatch.go":       {"cloudwatch"},           // decideAlarm: an alarm op on one named alarm
+	"ecr_token.go":        {"ecr"},
+	"dynamo.go":           {"dynamodb"},
+	"kms.go":              {"kms"},
+	"lambda_read.go":      {"lambda"},
+	"lambda_manage.go":    {"lambda"}, // lambda:<Operation> on the function the operation names
+	"lambda_versions.go":  {"lambda"}, // lambda:<Operation> on the function whose versions or aliases it changes
+	"organizations.go":    {"organizations"},
+	"network_firewall.go": {"network-firewall"}, // network-firewall:<Op> on the resource the operation names
+	"rds.go":              {"rds"},
+	"s3.go":               {"s3"},
+	"ses.go":              {"ses"},
+	"sesv2.go":            {"ses"},
+	"ssm_runcommand.go":   {"ssm"},
+	"vmcommands.go":       {"ssm", "ec2messages"},
+	"cfn_services.go":     {"sqs", "sns", "ssm", "kms", "ec2", "ecr", "events", "logs", "secretsmanager", "cloudwatch", "lambda"},
 	// a stack delete's pre-flight, through each front-door kind's deleteCheck
 	"cfn_services_doors.go": {"secretsmanager", "logs", "events", "ecr", "cloudwatch"},
 }
@@ -124,6 +126,10 @@ var exampleArn = map[string]string{
 	"FirewallRuleGroupAssociation": "arn:aws:route53resolver:us-east-1:1:firewall-rule-group-association/rslvr-frgassoc-1",
 	"FirewallConfig":               "arn:aws:route53resolver:us-east-1:1:firewall-config/rslvr-fc-1",
 	"ResolverQueryLogConfig":       "arn:aws:route53resolver:us-east-1:1:resolver-query-log-config/rqlc-1",
+	"StatefulRuleGroup":            "arn:aws:network-firewall:us-east-1:1:stateful-rulegroup/g",
+	"FirewallPolicy":               "arn:aws:network-firewall:us-east-1:1:firewall-policy/p",
+	"Firewall":                     "arn:aws:network-firewall:us-east-1:1:firewall/f",
+	"RouteTable":                   "arn:aws:ec2:us-east-1:1:route-table/rtb-1",
 }
 
 // notImportableTypes are resource types the shim checks that no AWS ARN names, each with why.

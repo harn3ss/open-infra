@@ -121,6 +121,9 @@ var ec2Ops = map[string]ec2Op{
 	"DescribeImageAttribute": {"Image", "get"},
 	"ModifyImageAttribute":   {"Image", "update"},
 	"ResetImageAttribute":    {"Image", "update"},
+	// The default VPC's main route table: a route to a Network Firewall endpoint (network_firewall_routes.go).
+	"CreateRoute": {"RouteTable", "create"},
+	"DeleteRoute": {"RouteTable", "delete"},
 }
 
 type ec2Handler struct {
@@ -148,6 +151,9 @@ type ec2Handler struct {
 	// gpus are the cards a GPU instance is given here, by GPU instance family (ec2_instance_types.go); a
 	// family without one: no instances of it.
 	gpus map[string]instanceGPU
+	// nfw is the Network Firewall front door: the firewalls a route may target, and the data plane that
+	// carries a route (network_firewall_routes.go); nil: routes are not served.
+	nfw *nfwHandler
 }
 
 func newEC2Handler(door *cfnDoorway, keys *ec2KeyStore, logger *slog.Logger) *ec2Handler {
@@ -319,6 +325,8 @@ func (h *ec2Handler) serve(w http.ResponseWriter, r *http.Request, claims iam.Cl
 		h.describeFlowLogs(ctx, w, r, requestID)
 	case "DeleteFlowLogs":
 		h.deleteFlowLogs(ctx, w, r, claims, requestID)
+	case "CreateRoute", "DeleteRoute":
+		h.routeOp(ctx, w, r, op, requestID)
 	}
 }
 
@@ -327,7 +335,8 @@ func ec2StoreOp(op string) bool {
 	switch op {
 	case "DescribeKeyPairs", "ImportKeyPair", "CreateKeyPair", "DeleteKeyPair",
 		"DescribeImages", "DescribeRegions", "DescribeAvailabilityZones", "DescribeInstanceTypes", "DescribeAddresses",
-		"CreateFlowLogs", "DescribeFlowLogs", "DeleteFlowLogs", "DescribeAccountAttributes", "CreateDefaultVpc":
+		"CreateFlowLogs", "DescribeFlowLogs", "DeleteFlowLogs", "DescribeAccountAttributes", "CreateDefaultVpc",
+		"CreateRoute", "DeleteRoute":
 		return true
 	}
 	return ec2ImageOp(op) // an image is kept in the platform's image namespace, by the shim
@@ -352,6 +361,8 @@ func ec2ScopeName(op string, form url.Values) string {
 		return form.Get("InstanceId") // the instance it images; tags are ec2:CreateTags on the new image (createImage)
 	case "DeregisterImage", "DescribeImageAttribute", "ModifyImageAttribute", "ResetImageAttribute":
 		return form.Get("ImageId")
+	case "CreateRoute", "DeleteRoute":
+		return form.Get("RouteTableId")
 	}
 	return "" // CopyImage: the new image, whose id is not known yet (image/*)
 }

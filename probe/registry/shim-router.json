@@ -267,8 +267,10 @@
         "CreateFlowLogs",
         "CreateImage",
         "CreateKeyPair",
+        "CreateRoute",
         "DeleteFlowLogs",
         "DeleteKeyPair",
+        "DeleteRoute",
         "DeleteVolume",
         "DeregisterImage",
         "DescribeAccountAttributes",
@@ -777,6 +779,30 @@
         "cloudwatch:SetAlarmState",
         "iam:PassRole",
         "sns:Publish"
+      ]
+    },
+    "network-firewall": {
+      "handler": "nfwHandler",
+      "operations": [
+        "AssociateFirewallPolicy",
+        "CreateFirewall",
+        "CreateFirewallPolicy",
+        "CreateRuleGroup",
+        "DeleteFirewall",
+        "DeleteFirewallPolicy",
+        "DeleteRuleGroup",
+        "DescribeFirewall",
+        "DescribeFirewallPolicy",
+        "DescribeRuleGroup",
+        "ListFirewallPolicies",
+        "ListFirewalls",
+        "ListRuleGroups",
+        "UpdateFirewallDeleteProtection",
+        "UpdateFirewallPolicy",
+        "UpdateRuleGroup"
+      ],
+      "actions": [
+        "iam:PassRole"
       ]
     },
     "organizations": {

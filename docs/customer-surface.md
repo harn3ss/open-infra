@@ -27,8 +27,8 @@ by `probe/shimgen.py`), and CI fails when a capability a customer can reach has 
 | Resource properties (spec fields) | 374 | 25 | 0 | 0 | 399 |
 | Console API routes | 122 | 1 | 1 | 0 | 124 |
 | Console screens | 158 | 4 | 3 | 0 | 165 |
-| AWS APIs (signing names) | 36 | 0 | 0 | 0 | 36 |
-| **All** | **744** | **32** | **5** | **0** | **781** |
+| AWS APIs (signing names) | 37 | 0 | 0 | 0 | 37 |
+| **All** | **745** | **32** | **5** | **0** | **782** |
 
 11 of the console routes need no authorization (sign-in, sign-out, who-am-I, the console's own configuration), as AWS's sign-in and console metadata need none. 2 platform extras and 14 properties in Kubernetes vocabulary await the operator's ruling (below).
 <!-- END shimgen:surface-summary -->
@@ -471,7 +471,7 @@ Every screen of the console, by the service it belongs to and the AWS service it
 | Cognito | `cognito-idp` | proven | 20 |
 | DynamoDB | `dynamodb` | proven | 19 |
 | DynamoDB | `dynamodbstreams` | proven | 4 |
-| EC2 | `ec2` | proven | 40 |
+| EC2 | `ec2` | proven | 42 |
 | EC2 | `ec2-instance-connect` | proven | 2 |
 | ECR | `ecr` | proven | 37 |
 | ECS | `ecs` | proven | 16 |
@@ -483,6 +483,7 @@ Every screen of the console, by the service it belongs to and the AWS service it
 | KMS | `kms` | proven | 23 |
 | Kinesis Data Streams | `kinesis` | proven | 12 |
 | Lambda | `lambda` | proven | 15 |
+| Network Firewall | `network-firewall` | gated | 16 |
 | Organizations | `organizations` | proven | 7 |
 | RDS | `rds` | proven | 9 |
 | Route 53 Resolver | `route53resolver` | proven | 33 |

@@ -25,7 +25,7 @@ var SupportedServices = map[string]bool{
 	"ses": true, "apigateway": true, "cloudwatch": true, "cloudfront": true,
 	"iam": true, "states": true, "cloudformation": true, "appsync": true, "acm": true,
 	"cognito-idp": true, "glue": true, "athena": true, "eks": true, "events": true,
-	"servicequotas": true, "route53resolver": true,
+	"servicequotas": true, "route53resolver": true, "network-firewall": true,
 	// sts: sts:AssumeRole on a role's ARN, which the caller's own policy must allow when the role's trust
 	// names only the caller's account (its root) or the role is another account's.
 	"sts": true,
@@ -45,6 +45,8 @@ var SupportedActions = map[string]map[string]bool{
 		"DescribeInternetGateways": true, "DescribeRouteTables": true, "DescribeNetworkAcls": true, "DescribeVpcEndpoints": true,
 		"DescribeNetworkInterfaces": true, "CreateFlowLogs": true, "DescribeFlowLogs": true, "DeleteFlowLogs": true,
 		"GetConsoleOutput": true, "GetConsoleScreenshot": true,
+		// The default VPC's main route table: a route to a Network Firewall endpoint.
+		"CreateRoute": true, "DeleteRoute": true,
 		"GetSerialConsoleAccessStatus": true, "EnableSerialConsoleAccess": true, "DisableSerialConsoleAccess": true,
 		// An account's images: made from an instance or copied, shared, described and deregistered.
 		"CreateImage": true, "CopyImage": true, "DeregisterImage": true, "ModifyImageAttribute": true,
@@ -581,6 +583,7 @@ func arnToResource(arn string) (string, bool) {
 			{"elastic-ip/", "ElasticIp"}, {"instance/", "Instance"}, {"volume/", "Volume"},
 			{"key-pair/", "KeyPair"}, {"security-group/", "SecurityGroup"},
 			{"vpc-flow-log/", "VpcFlowLog"}, {"network-interface/", "NetworkInterface"}, {"image/", "Image"},
+			{"route-table/", "RouteTable"},
 		} {
 			if r, ok := cut(m.prefix, m.typ); ok {
 				return r, true
@@ -642,6 +645,14 @@ func arnToResource(arn string) (string, bool) {
 			{"firewall-domain-list/", "FirewallDomainList"}, {"firewall-rule-group/", "FirewallRuleGroup"},
 			{"firewall-rule-group-association/", "FirewallRuleGroupAssociation"}, {"firewall-config/", "FirewallConfig"},
 			{"resolver-query-log-config/", "ResolverQueryLogConfig"},
+		} {
+			if r, ok := cut(m.prefix, m.typ); ok && !strings.Contains(r, "/") {
+				return r, true
+			}
+		}
+	case "network-firewall": // arn:aws:network-firewall:<r>:<acct>:<type>/<name> — rule groups, policies, firewalls
+		for _, m := range []struct{ prefix, typ string }{
+			{"stateful-rulegroup/", "StatefulRuleGroup"}, {"firewall-policy/", "FirewallPolicy"}, {"firewall/", "Firewall"},
 		} {
 			if r, ok := cut(m.prefix, m.typ); ok && !strings.Contains(r, "/") {
 				return r, true

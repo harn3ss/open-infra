@@ -37,6 +37,7 @@ namespaces:
   AWS::KMS: [kms]
   AWS::Lambda: [lambda]
   AWS::Logs: [logs]
+  AWS::NetworkFirewall: [network-firewall]
   AWS::RDS: [rds]
   AWS::Route53: [route53]
   AWS::Route53Resolver: [route53resolver]

@@ -6,6 +6,29 @@ the product's public contract.
 
 ## Unreleased
 
+### Added — AWS Network Firewall, and routes through it
+- The AWS Network Firewall API (`network-firewall`) is served: stateful rule groups, firewall policies
+  and firewalls, in AWS's shapes, with update tokens. A rule group is a domain list (allow or deny by TLS
+  server name or HTTP host, subdomains with a leading dot) or a set of 5-tuple rules (PASS, DROP, REJECT,
+  ALERT over IP, TCP, UDP, TLS or HTTP). A policy takes AWS's default rule order or strict order, with
+  `aws:drop_strict`, `aws:drop_established` and alert defaults.
+- EC2 `CreateRoute` with a `VpcEndpointId` sends a member account's default subnet traffic for a
+  destination through a firewall, and `DeleteRoute` removes the route. `DescribeRouteTables` lists the
+  route, as a `blackhole` once its firewall is gone. A default VPC without an internet gateway can now
+  reach chosen names and addresses this way and nothing else. A routed destination whose firewall is not
+  running is dropped, never let out unfiltered.
+- Each firewall runs as its own engine. The firewall reports `READY` once that engine runs, and
+  `IN_SYNC` once it runs the current policy.
+- Calls are authorized as `network-firewall:<Action>` on the resource's ARN, and routes as
+  `ec2:CreateRoute` and `ec2:DeleteRoute` on the route table. Policies import these ARNs.
+- Not served: Suricata rule strings, stateless rule groups, TLS inspection, managed rule groups,
+  logging to CloudWatch Logs, and firewalls outside the default VPC. They are refused with the reason. See
+  [docs/network-firewall.md](docs/network-firewall.md), including where behaviour differs from AWS.
+- Operators: the engines run in the `open-infra-network-firewall` namespace. The aws-shim gets patch on
+  accounts, which a new admission policy holds to `spec.defaultVpc.routes`. It also gets get and patch on
+  the cluster router `ovn-cluster`, where it keeps only its own policy routes. Regenerate the control-plane
+  authorization corpus after these grants.
+
 ### Added — S3 lifecycle rules through the API
 - `PutBucketLifecycleConfiguration`, `GetBucketLifecycleConfiguration` and `DeleteBucketLifecycle` are
   served, so a bucket's owner can have old objects expire without anyone deleting them.

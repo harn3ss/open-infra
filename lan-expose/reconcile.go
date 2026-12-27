@@ -264,7 +264,7 @@ func (c *controller) reconcilePolicy(ctx context.Context, wantPodIPs []string) {
 		return
 	}
 	log.Printf("policyRoutes: updating (%d entries) for %d exposed pod(s)", len(desired), len(wantPodIPs))
-	if err := c.client.patchVpcPolicyRoutes(ctx, c.cfg.defaultVPC, desired); err != nil {
+	if err := c.client.patchVpcPolicyRoutes(ctx, c.cfg.defaultVPC, vpc.Metadata.ResourceVersion, desired); err != nil {
 		log.Printf("patch vpc policyRoutes: %v", err)
 	}
 }

@@ -151,6 +151,8 @@ func ResourceARN(res string) (string, bool) {
 		return arn("ec2", "vpc-flow-log/"+id)
 	case "NetworkInterface":
 		return arn("ec2", "network-interface/"+id)
+	case "RouteTable":
+		return arn("ec2", "route-table/"+id)
 	case "Image":
 		return "arn:aws:ec2:*::image/" + id, true // an image's ARN names no account, as AWS's
 	case "Api":
@@ -193,6 +195,12 @@ func ResourceARN(res string) (string, bool) {
 		return arn("route53resolver", "firewall-config/"+id)
 	case "ResolverQueryLogConfig":
 		return arn("route53resolver", "resolver-query-log-config/"+id)
+	case "StatefulRuleGroup":
+		return arn("network-firewall", "stateful-rulegroup/"+id)
+	case "FirewallPolicy":
+		return arn("network-firewall", "firewall-policy/"+id)
+	case "Firewall":
+		return arn("network-firewall", "firewall/"+id)
 	}
 	return "", false
 }

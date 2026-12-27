@@ -24,6 +24,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}"
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /ecr-registry-gate ./cmd/ecr-registry-gate
 # The kubelet's ECR credential provider (cmd/ecr-credential-provider), installed on each node from this image.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /ecr-credential-provider ./cmd/ecr-credential-provider
+# An AWS Network Firewall engine (cmd/network-firewall-engine), one per firewall, run from this image.
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /network-firewall-engine ./cmd/network-firewall-engine
 
 FROM gcr.io/distroless/static-debian12
 ARG OPENINFRA_FIPS=true   # amd64 default; build-arm64 sets false via the label
@@ -34,4 +36,5 @@ USER 65532:65532
 COPY --from=build /aws-shim /aws-shim
 COPY --from=build /ecr-registry-gate /ecr-registry-gate
 COPY --from=build /ecr-credential-provider /ecr-credential-provider
+COPY --from=build /network-firewall-engine /network-firewall-engine
 ENTRYPOINT ["/aws-shim"]

@@ -196,6 +196,7 @@ func run(logger *slog.Logger) error {
 	var ec2FlowSt *ec2FlowLogStore
 	var sharedPG *sql.DB // the shared store's pool (the flow-log delivery worker's advisory lock)
 	var r53rSt *r53rStore
+	var nfwSt *nfwStore
 	if sqsURI := getenv("SQS_PG_URI", getenv("MONGO_PG_URI", "")); sqsURI != "" {
 		// A backing-store outage must NOT take the whole shim down. Build these shared-Postgres stores in
 		// a closure; on ANY failure, log and leave them nil — each service is nil-guarded at registration,
@@ -315,6 +316,11 @@ func run(logger *slog.Logger) error {
 			if serr := r53rSt.ensureSchema(context.Background()); serr != nil {
 				return fmt.Errorf("Route 53 Resolver schema init failed: %w", serr)
 			}
+			// AWS Network Firewall (network_firewall.go): rule groups, policies and firewalls.
+			nfwSt = &nfwStore{db: db}
+			if serr := nfwSt.ensureSchema(context.Background()); serr != nil {
+				return fmt.Errorf("Network Firewall schema init failed: %w", serr)
+			}
 			logger.Info("connected to the SQS/SNS/KMS/SecretsManager/EventBridge/CloudWatchLogs/SSM/APIGateway/CloudWatch/Kinesis/Cognito Postgres")
 			return nil
 		}()
@@ -325,6 +331,7 @@ func run(logger *slog.Logger) error {
 			}
 			sqsSt, snsSt, kmsSt, secretsSt, ebSt, cwlSt, ssmSt, apigwSt, apigwV1St, cwSt, kinesisSt, ddbStreamSt, cognitoSt = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 			cfnSvcOwners, ec2KeySt, ec2FlowSt, sharedPG, r53rSt, iamProfileSt = nil, nil, nil, nil, nil, nil
+			nfwSt = nil
 		}
 	}
 
@@ -640,6 +647,11 @@ func run(logger *slog.Logger) error {
 	// backed; an association names a VPC of the caller's account, read through the EC2 front door (below).
 	r53rH := newR53RHandler(cs, authzNS, account, region, r53rSt, logger)
 	r53rH.authz = authzChecker
+	// AWS Network Firewall (network-firewall, NetworkFirewall_20201112.*): stateful rule groups, firewall
+	// policies and firewalls in the account's default VPC — Postgres-backed; its engines run in
+	// NETWORK_FIREWALL_NAMESPACE (network_firewall_dataplane.go), wired with the EC2 front door below.
+	nfwH := newNFWHandler(cs, authzNS, account, region, nfwSt, logger)
+	nfwH.authz = authzChecker
 	// IAM management (roles/policies/users/access-keys) — creates the kind: Role/Policy/User CRDs via the
 	// dynamic client and translates AWS policy JSON → Cedar. nil dyn → honest 5xx.
 	var iamH *iamHandler
@@ -684,22 +696,23 @@ func run(logger *slog.Logger) error {
 		"sts": &stsHandler{account: account, minter: stsMinter, roles: roleRes, webID: webIDReviewer, oidcWebID: oidcWebID,
 			functions: fnIdentities, applications: appIdentities, accounts: acctDir, authz: authzChecker, logger: logger,
 			mfa: &shimMFA{store: mfa.Store{CS: cs, NS: keysNS}, dyn: dyn, usersNS: usersNS, account: account, homes: acctDir, logger: logger}},
-		"lambda":          lambdaH,
-		"appsync":         appsyncH,
-		"dynamodb":        dynamoH,
-		"dynamodbstreams": ddbStreamsH,
-		"sqs":             sqsH,
-		"sns":             snsH,
-		"kms":             kmsH,
-		"secretsmanager":  secretsH,
-		"events":          ebH,
-		"rds":             rdsH,
-		"logs":            cwlH,
-		"ssm":             ssmH,
-		"apigateway":      apigwMuxH,
-		"monitoring":      cwmH,
-		"kinesis":         kinesisH,
-		"route53resolver": r53rH,
+		"lambda":           lambdaH,
+		"appsync":          appsyncH,
+		"dynamodb":         dynamoH,
+		"dynamodbstreams":  ddbStreamsH,
+		"sqs":              sqsH,
+		"sns":              snsH,
+		"kms":              kmsH,
+		"secretsmanager":   secretsH,
+		"events":           ebH,
+		"rds":              rdsH,
+		"logs":             cwlH,
+		"ssm":              ssmH,
+		"apigateway":       apigwMuxH,
+		"monitoring":       cwmH,
+		"kinesis":          kinesisH,
+		"route53resolver":  r53rH,
+		"network-firewall": nfwH,
 	}
 	if s3H, ok := services["s3"].(*s3Handler); ok {
 		s3H.accounts = acctDir // a bucket belongs to the account of the claim that made it (s3_accounts.go)
@@ -752,6 +765,7 @@ func run(logger *slog.Logger) error {
 	var flowLogWorker *flowLogDelivery
 	var elbWorker *elbHandler   // keeps network load balancers' endpoints current (elbv2_dataplane.go)
 	var imageWorker *ec2Handler // finishes what each account image waits for (ec2_images.go)
+	var nfwWorker *nfwDataplane // Network Firewall engines and the router's routes to them
 	if dyn != nil {
 		cfnNS := ident.StackNamespace // CFN_NAMESPACE: the StackId and AWS::StackId are both derived from it
 		if cfnH, cerr := newCFNDoorway(kc.Config, dyn, account, region, cfnNS, svcSuffix, logger); cerr != nil {
@@ -839,6 +853,16 @@ func run(logger *slog.Logger) error {
 			ssmH.ec2 = ec2H
 			// Route 53 Resolver's associations and firewall configurations name these VPCs.
 			r53rH.vpcs = ec2VPCLister(ec2H)
+			// Network Firewall's firewalls are in these default VPCs, and a default VPC's route to a firewall
+			// endpoint is carried by the firewall's engine (network_firewall_routes.go).
+			nfwH.ec2, ec2H.nfw = ec2H, nfwH
+			if nfwSt != nil {
+				if ns := getenv("NETWORK_FIREWALL_NAMESPACE", defaultNFWNamespace); ns != "off" {
+					nfwH.dp = newNFWDataplane(cs, dyn, nfwSt, ns, getenv("AWS_SHIM_IMAGE", defaultAWSShimImage),
+						getenv("NETWORK_FIREWALL_NETFILTER_IMAGE", ""), logger)
+					nfwWorker = nfwH.dp
+				}
+			}
 			accountNS = cfnNS
 			// ACM (acm.*): the reads of a stack's certificates — its distribution's site TLS, issued by
 			// cert-manager (acm.go).
@@ -1186,6 +1210,9 @@ func run(logger *slog.Logger) error {
 	}
 	if elbWorker != nil {
 		go elbWorker.run(ctx, 20*time.Second) // network load balancers follow their targets; exits with ctx
+	}
+	if nfwWorker != nil {
+		go nfwWorker.run(ctx, 20*time.Second) // firewalls' engines and the routes to them; exits with ctx
 	}
 	if flowLogWorker != nil {
 		go flowLogWorker.Run(ctx) // VPC Flow Logs' delivery, on the replica holding its lock; exits with ctx

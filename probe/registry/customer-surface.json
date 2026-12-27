@@ -6899,7 +6899,7 @@
     "ec2": {
       "actions": 3,
       "class": "aws",
-      "operations": 40,
+      "operations": 42,
       "service": "EC2",
       "tier": "proven"
     },
@@ -7000,6 +7000,13 @@
       "operations": 8,
       "service": "CloudWatch",
       "tier": "proven"
+    },
+    "network-firewall": {
+      "actions": 1,
+      "class": "aws",
+      "operations": 16,
+      "service": "Network Firewall",
+      "tier": "gated"
     },
     "organizations": {
       "actions": 1,
@@ -7119,11 +7126,11 @@
       "total": 165
     },
     "services": {
-      "aws": 36,
+      "aws": 37,
       "extra": 0,
       "operator": 0,
       "removed": 0,
-      "total": 36
+      "total": 37
     }
   }
 }

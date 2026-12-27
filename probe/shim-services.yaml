@@ -231,6 +231,14 @@ services:
     # logging, REJECT flow logs, on a managed and an unsupported runtime (docs/lambda-vpc.md)
     probes: [lambda-vpc]
 
+  - name: Network Firewall
+    cell: "Stateful rule groups (domain allowlists and denylists by TLS server name and HTTP host, and 5-tuple rules), firewall policies (default or strict rule order, drop or alert defaults) and firewalls in the account's default VPC, through which an EC2 route (`CreateRoute` with `VpcEndpointId`) sends the default subnet's traffic"
+    tier: gated
+    sigv4: [network-firewall]
+    note: "A firewall runs as an engine of its own, and a default VPC route to its endpoint sends the default subnet's traffic to public destinations through it; a destination routed to a firewall that is not running is dropped. Served with the shim's Postgres; its live probe has not passed yet, so it is not counted as proven."
+    probes: []
+    pending: [network-firewall]
+
   # --- honest 501 (no handler) ---
   - name: Route 53
     cell: "DNS"

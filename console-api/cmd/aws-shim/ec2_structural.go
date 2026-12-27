@@ -112,6 +112,7 @@ func (h *ec2Handler) network(ctx context.Context, claims iam.Claims, nats, stack
 		}
 	}
 	n.def = h.defaultVPCOf(ctx)
+	h.firewallRoutes(ctx, n.def) // its routes to firewall endpoints: active, or blackhole
 	return n, false, nil
 }
 

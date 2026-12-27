@@ -1,0 +1,76 @@
+# The guard on the aws-shim's writes to accounts (kind: Account).
+#
+# A member account's default VPC routes to AWS Network Firewall endpoints are its spec.defaultVpc.routes,
+# which the aws-shim writes for EC2 CreateRoute and DeleteRoute (console-api/cmd/aws-shim/
+# network_firewall_routes.go), and the account composition turns into its default subnet's network ACL.
+# RBAC can let the shim patch an Account but cannot hold the patch to one field, so admission does: an
+# update by the aws-shim's service account leaves every other field of the account as it was — its spec
+# (the platform's fields and Crossplane's), its default VPC's other fields, and its labels, annotations and
+# finalizers.
+#
+# Every field of an Account's spec is named below, as a typed object's fields cannot be iterated in CEL;
+# test/admission fails when the Account's schema has a field the guard does not name.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: openinfra-account-route-guard
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["organizations.openinfra.dev"]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["accounts"]
+  matchConditions:
+    - name: the-aws-shim
+      expression: "request.userInfo.username == 'system:serviceaccount:open-infra-aws-shim:aws-shim'"
+  validations:
+    - expression: >-
+        (has(object.spec.accountId) == has(oldObject.spec.accountId) && (!has(object.spec.accountId) || object.spec.accountId == oldObject.spec.accountId)) &&
+        (has(object.spec.alias) == has(oldObject.spec.alias) && (!has(object.spec.alias) || object.spec.alias == oldObject.spec.alias)) &&
+        (has(object.spec.capacity) == has(oldObject.spec.capacity) && (!has(object.spec.capacity) || object.spec.capacity == oldObject.spec.capacity)) &&
+        (has(object.spec.claimRef) == has(oldObject.spec.claimRef) && (!has(object.spec.claimRef) || object.spec.claimRef == oldObject.spec.claimRef)) &&
+        (has(object.spec.compositionRef) == has(oldObject.spec.compositionRef) && (!has(object.spec.compositionRef) || object.spec.compositionRef == oldObject.spec.compositionRef)) &&
+        (has(object.spec.compositionRevisionRef) == has(oldObject.spec.compositionRevisionRef) && (!has(object.spec.compositionRevisionRef) || object.spec.compositionRevisionRef == oldObject.spec.compositionRevisionRef)) &&
+        (has(object.spec.compositionRevisionSelector) == has(oldObject.spec.compositionRevisionSelector) && (!has(object.spec.compositionRevisionSelector) || object.spec.compositionRevisionSelector == oldObject.spec.compositionRevisionSelector)) &&
+        (has(object.spec.compositionSelector) == has(oldObject.spec.compositionSelector) && (!has(object.spec.compositionSelector) || object.spec.compositionSelector == oldObject.spec.compositionSelector)) &&
+        (has(object.spec.compositionUpdatePolicy) == has(oldObject.spec.compositionUpdatePolicy) && (!has(object.spec.compositionUpdatePolicy) || object.spec.compositionUpdatePolicy == oldObject.spec.compositionUpdatePolicy)) &&
+        (has(object.spec.email) == has(oldObject.spec.email) && (!has(object.spec.email) || object.spec.email == oldObject.spec.email)) &&
+        (has(object.spec.environmentConfigRefs) == has(oldObject.spec.environmentConfigRefs) && (!has(object.spec.environmentConfigRefs) || object.spec.environmentConfigRefs == oldObject.spec.environmentConfigRefs)) &&
+        (has(object.spec.isolation) == has(oldObject.spec.isolation) && (!has(object.spec.isolation) || object.spec.isolation == oldObject.spec.isolation)) &&
+        (has(object.spec.namespaces) == has(oldObject.spec.namespaces) && (!has(object.spec.namespaces) || object.spec.namespaces == oldObject.spec.namespaces)) &&
+        (has(object.spec.parent) == has(oldObject.spec.parent) && (!has(object.spec.parent) || object.spec.parent == oldObject.spec.parent)) &&
+        (has(object.spec.publishConnectionDetailsTo) == has(oldObject.spec.publishConnectionDetailsTo) && (!has(object.spec.publishConnectionDetailsTo) || object.spec.publishConnectionDetailsTo == oldObject.spec.publishConnectionDetailsTo)) &&
+        (has(object.spec.resourceRefs) == has(oldObject.spec.resourceRefs) && (!has(object.spec.resourceRefs) || object.spec.resourceRefs == oldObject.spec.resourceRefs)) &&
+        (has(object.spec.serviceQuotas) == has(oldObject.spec.serviceQuotas) && (!has(object.spec.serviceQuotas) || object.spec.serviceQuotas == oldObject.spec.serviceQuotas)) &&
+        (has(object.spec.ses) == has(oldObject.spec.ses) && (!has(object.spec.ses) || object.spec.ses == oldObject.spec.ses)) &&
+        (has(object.spec.suspended) == has(oldObject.spec.suspended) && (!has(object.spec.suspended) || object.spec.suspended == oldObject.spec.suspended)) &&
+        (has(object.spec.writeConnectionSecretToRef) == has(oldObject.spec.writeConnectionSecretToRef) && (!has(object.spec.writeConnectionSecretToRef) || object.spec.writeConnectionSecretToRef == oldObject.spec.writeConnectionSecretToRef))
+      message: "the aws-shim changes an account's default VPC routes alone (spec.defaultVpc.routes), not its other fields"
+      reason: Forbidden
+    - expression: >-
+        has(object.spec.defaultVpc) == has(oldObject.spec.defaultVpc) && (!has(object.spec.defaultVpc) || (
+        (has(object.spec.defaultVpc.subnetCidr) == has(oldObject.spec.defaultVpc.subnetCidr) && (!has(object.spec.defaultVpc.subnetCidr) || object.spec.defaultVpc.subnetCidr == oldObject.spec.defaultVpc.subnetCidr)) &&
+        (has(object.spec.defaultVpc.internetGateway) == has(oldObject.spec.defaultVpc.internetGateway) && (!has(object.spec.defaultVpc.internetGateway) || object.spec.defaultVpc.internetGateway == oldObject.spec.defaultVpc.internetGateway)) &&
+        (has(object.spec.defaultVpc.publicSubnet) == has(oldObject.spec.defaultVpc.publicSubnet) && (!has(object.spec.defaultVpc.publicSubnet) || object.spec.defaultVpc.publicSubnet == oldObject.spec.defaultVpc.publicSubnet))))
+      message: "the aws-shim changes an account's default VPC routes alone (spec.defaultVpc.routes), not its other default VPC fields"
+      reason: Forbidden
+    - expression: >-
+        (has(object.metadata.labels) ? object.metadata.labels : {}) == (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}) &&
+        (has(object.metadata.annotations) ? object.metadata.annotations : {}) == (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}) &&
+        (has(object.metadata.finalizers) ? object.metadata.finalizers : []) == (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : [])
+      message: "the aws-shim changes an account's default VPC routes alone, not its labels, annotations or finalizers"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: openinfra-account-route-guard
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  policyName: openinfra-account-route-guard
+  validationActions: [Deny]

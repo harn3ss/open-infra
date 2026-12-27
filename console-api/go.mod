@@ -78,7 +78,7 @@ require (
 	github.com/golang-sql/sqlexp v0.1.0 // indirect
 	github.com/golang/snappy v0.0.4 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
+	github.com/google/uuid v1.6.0
 	github.com/harn3ss/open-infra/dynamodb v0.0.0
 	github.com/harn3ss/open-infra/policyengine v0.0.0
 	github.com/json-iterator/go v1.1.12 // indirect

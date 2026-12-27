@@ -49,6 +49,9 @@ type defaultVPC struct {
 	// public is the CIDR of its public subnet ("" when it has none): the account's
 	// spec.defaultVpc.publicSubnet, for its internet-facing load balancers.
 	public string
+	// routes are its main route table's routes to Network Firewall endpoints (the account's
+	// spec.defaultVpc.routes: network_firewall_routes.go).
+	routes []nfwRoute
 }
 
 func (d *defaultVPC) vpcID() string { return shortHashID("vpc-", "default-vpc/"+d.account, 17) }
@@ -132,6 +135,7 @@ func (h *cfnDoorway) defaultVPC(ctx context.Context) *defaultVPC {
 		if a, aerr := h.shimDyn.Resource(gvrAccounts).Get(ctx, callerAccount(ctx), metav1.GetOptions{}); aerr == nil {
 			cidr, _, _ := unstructured.NestedString(a.Object, "spec", "defaultVpc", "publicSubnet", "subnetCidr")
 			d.public = publicSubnetCIDR(cidr, d.cidr)
+			d.routes = accountRoutes(a)
 		}
 	}
 	return d
@@ -263,6 +267,13 @@ func (d *defaultVPC) routeTable() ec2RouteTable {
 	routes := []ec2Route{{dest: defaultVPCCidr, gateway: "local", state: "active", origin: "CreateRouteTable"}}
 	if d.internet { // its route to the internet gateway (none once the gateway is removed)
 		routes = append(routes, ec2Route{dest: "0.0.0.0/0", gateway: d.igwID(), state: "active", origin: "CreateRoute"})
+	}
+	for _, r := range d.routes { // its routes to firewall endpoints
+		state := r.state
+		if state == "" {
+			state = "active"
+		}
+		routes = append(routes, ec2Route{dest: r.Dest, gateway: r.Endpoint, state: state, origin: "CreateRoute"})
 	}
 	return ec2RouteTable{id: d.rtbID(), vpc: d.vpcID(), routes: routes,
 		assocs: []ec2RouteTableAssoc{{id: shortHashID("rtbassoc-", "main/"+d.rtbID(), 17), main: true}}}

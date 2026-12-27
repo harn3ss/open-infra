@@ -1291,6 +1291,9 @@
    "iam:PassRole",
    "sns:Publish"
   ],
+  "network-firewall": [
+   "iam:PassRole"
+  ],
   "organizations": [
    "iam:PassRole"
   ],

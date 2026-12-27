@@ -120,10 +120,13 @@ rules:
     resources: [nodes]
     verbs: [list]
   # Service Quotas: an account's applied quotas are its kind: Account's spec.serviceQuotas (an operator's
-  # approved increases), which any caller of GetServiceQuota may read for its own account. Read only.
+  # approved increases), which any caller of GetServiceQuota may read for its own account. Patch: a default
+  # VPC's routes to Network Firewall endpoints are the account's spec.defaultVpc.routes (EC2 CreateRoute,
+  # DeleteRoute: network_firewall_routes.go), and admission holds the shim's writes to that field alone
+  # (account-route-guard.yaml).
   - apiGroups: [organizations.openinfra.dev]
     resources: [accounts]
-    verbs: [get, list, watch]
+    verbs: [get, list, watch, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -284,6 +287,13 @@ rules:
   - apiGroups: [kubeovn.io]
     resources: [subnets]
     verbs: [get, list]
+  # Network Firewall (network_firewall_dataplane.go): a default VPC route to a firewall endpoint is a policy
+  # route on the cluster router, ovn-cluster, to the firewall's engine (or a drop). That router alone, and
+  # only the policy routes in the firewall's own priority band are the shim's (every other entry is kept).
+  - apiGroups: [kubeovn.io]
+    resources: [vpcs]
+    resourceNames: [ovn-cluster]
+    verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

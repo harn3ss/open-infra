@@ -113,6 +113,21 @@
           "elasticloadbalancing"
         ],
         "templateUses": 0
+      },
+      {
+        "exampleApps": 0,
+        "knownTypes": [],
+        "namespaces": [
+          "AWS::NetworkFirewall"
+        ],
+        "operations": 16,
+        "probes": 0,
+        "rank": 8,
+        "service": "Network Firewall",
+        "signingNames": [
+          "network-firewall"
+        ],
+        "templateUses": 0
       }
     ],
     "sources": {
@@ -554,8 +569,10 @@
         "CreateFlowLogs",
         "CreateImage",
         "CreateKeyPair",
+        "CreateRoute",
         "DeleteFlowLogs",
         "DeleteKeyPair",
+        "DeleteRoute",
         "DeleteVolume",
         "DeregisterImage",
         "DescribeAccountAttributes",
@@ -1256,6 +1273,37 @@
       "service": "CloudWatch",
       "tier": "proven"
     },
+    "network-firewall": {
+      "actions": [],
+      "conditional": false,
+      "deployableTypes": [],
+      "handler": "nfwHandler",
+      "namespaces": [
+        "AWS::NetworkFirewall"
+      ],
+      "operations": [
+        "AssociateFirewallPolicy",
+        "CreateFirewall",
+        "CreateFirewallPolicy",
+        "CreateRuleGroup",
+        "DeleteFirewall",
+        "DeleteFirewallPolicy",
+        "DeleteRuleGroup",
+        "DescribeFirewall",
+        "DescribeFirewallPolicy",
+        "DescribeRuleGroup",
+        "ListFirewallPolicies",
+        "ListFirewalls",
+        "ListRuleGroups",
+        "UpdateFirewallDeleteProtection",
+        "UpdateFirewallPolicy",
+        "UpdateRuleGroup"
+      ],
+      "probes": [],
+      "refused": [],
+      "service": "Network Firewall",
+      "tier": "gated"
+    },
     "organizations": {
       "actions": [],
       "conditional": false,
@@ -1723,11 +1771,11 @@
     "excRead": 0,
     "excepted": 0,
     "flattened": 0,
-    "operations": 673,
+    "operations": 691,
     "planOnly": 11,
     "refused": 11,
-    "services": 33,
-    "signingNames": 36,
+    "services": 34,
+    "signingNames": 37,
     "violations": 0
   },
   "types": {

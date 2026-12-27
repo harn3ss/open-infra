@@ -61,6 +61,7 @@ var servedHostForms = map[string][]string{
 	"organizations":        {"organizations.{r}"},
 	"servicequotas":        {"servicequotas.{r}"},
 	"route53resolver":      {"route53resolver.{r}"},
+	"network-firewall":     {"network-firewall.{r}"},
 	"elasticloadbalancing": {"elasticloadbalancing.{r}"},
 }
 

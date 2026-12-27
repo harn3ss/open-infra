@@ -1,0 +1,42 @@
+# AWS Network Firewall's engines (console-api/cmd/aws-shim/network_firewall_dataplane.go).
+#
+# Each firewall is a one-replica Deployment of /network-firewall-engine (from the aws-shim's image) and a
+# ConfigMap holding its compiled policy, in this namespace, written by the aws-shim. The cluster router sends
+# a routed subnet's traffic to the engine pod; its init container diverts that traffic into the engine
+# (iptables TPROXY, NET_ADMIN), and the engine, as root with NET_ADMIN alone (IP_TRANSPARENT), decides each
+# flow and relays what its policy passes from the pod's address. The pods carry no Kubernetes credentials.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: open-infra-network-firewall
+  labels:
+    # NET_ADMIN is outside the baseline profile: the engines are privileged in that sense alone.
+    pod-security.kubernetes.io/enforce: privileged
+---
+# The aws-shim writes the engines and reads their pods (readiness, the address the router sends to).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aws-shim-network-firewall
+  namespace: open-infra-network-firewall
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aws-shim-network-firewall
+  namespace: open-infra-network-firewall
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: aws-shim-network-firewall }
+subjects:
+  - kind: ServiceAccount
+    name: aws-shim
+    namespace: open-infra-aws-shim

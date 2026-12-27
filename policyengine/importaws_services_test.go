@@ -42,6 +42,11 @@ func TestImportAWS_ControlServicesMapToTheShimsResources(t *testing.T) {
 		"arn:aws:route53resolver:us-east-1:123456789012:firewall-config/rslvr-fc-0123456789abcdef0":                   "FirewallConfig::rslvr-fc-0123456789abcdef0",
 		"arn:aws:route53resolver:us-east-1:123456789012:resolver-query-log-config/rqlc-0123456789abcdef":              "ResolverQueryLogConfig::rqlc-0123456789abcdef",
 		"arn:aws:route53resolver:us-east-1:123456789012:firewall-rule-group/*":                                        "FirewallRuleGroup::*",
+		"arn:aws:network-firewall:us-east-1:123456789012:stateful-rulegroup/stream-egress":                            "StatefulRuleGroup::stream-egress",
+		"arn:aws:network-firewall:us-east-1:123456789012:firewall-policy/egress":                                      "FirewallPolicy::egress",
+		"arn:aws:network-firewall:us-east-1:123456789012:firewall/egress":                                             "Firewall::egress",
+		"arn:aws:network-firewall:us-east-1:123456789012:firewall/*":                                                  "Firewall::*",
+		"arn:aws:ec2:us-east-1:123456789012:route-table/rtb-0123456789abcdef0":                                        "RouteTable::rtb-0123456789abcdef0",
 	} {
 		if got, ok := arnToResource(arn); !ok || got != want {
 			t.Errorf("%s -> %q %v, want %q", arn, got, ok, want)

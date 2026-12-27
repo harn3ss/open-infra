@@ -85,6 +85,7 @@ declare -A CALL=(
   [lambda]="lambda list-functions"
   [logs]="logs describe-log-groups"
   [monitoring]="cloudwatch list-metrics"
+  [network-firewall]="network-firewall list-firewalls"
   [organizations]="organizations describe-organization"
   [rds]="rds describe-db-instances"
   [route53resolver]="route53resolver list-firewall-rule-groups"

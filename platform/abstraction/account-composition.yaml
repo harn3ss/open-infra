@@ -258,6 +258,9 @@ spec:
             {{- $cidr := .subnetCidr }}
             {{- $third := int (index (splitList "." $cidr) 2) }}
             {{- $net := printf "172.31.%d" $third }}
+            {{- $isolated := eq (printf "%v" .internetGateway) "false" }}
+            {{- $routed := list }}
+            {{- range (.routes | default list) }}{{ $routed = append $routed .destinationCidrBlock }}{{ end }}
             ---
             # The account's default subnet (its default VPC, 172.31.0.0/16): a /20 of the cluster network of its
             # own, which a workload joins by naming it (ovn.kubernetes.io/logical_switch) — the account's
@@ -277,6 +280,13 @@ spec:
                   metadata:
                     name: {{ printf "default-vpc-%s" $acct | toJson }}
                     labels: { openinfra.dev/default-vpc: "true", openinfra.dev/account-id: {{ $acct | toJson }} }
+                    {{- if $isolated }}
+                    # The destinations the network ACL below lets leave for a Network Firewall endpoint (the
+                    # account's spec.defaultVpc.routes): the aws-shim keeps the router's route to the firewall,
+                    # or a drop, for each one listed here, so none leaves unfiltered. Always written ("" for
+                    # none), as provider-kubernetes never removes an annotation it stops rendering.
+                    annotations: { openinfra.dev/firewall-routes: {{ join "," $routed | toJson }} }
+                    {{- end }}
                   spec:
                     protocol: IPv4
                     vpc: ovn-cluster
@@ -286,16 +296,22 @@ spec:
                       - {{ printf "%s.1..%s.3" $net $net | toJson }}
                       - {{ printf "172.31.%d.255" (add $third 15) | toJson }}
                     private: false
-                    {{- if eq (printf "%v" .internetGateway) "false" }}
+                    {{- if $isolated }}
                     # No internet gateway (spec.defaultVpc.internetGateway false): nothing NATs the subnet's
                     # traffic out, and its network ACL lets it leave only for the platform's own networks —
                     # the cluster's services (its AWS endpoints, DNS), its pods, the nodes' join network, and
-                    # the subnet itself — dropping the rest, before any network policy allows it.
+                    # the subnet itself — dropping the rest, before any network policy allows it. A public
+                    # destination routed to a Network Firewall endpoint (spec.defaultVpc.routes) may leave too,
+                    # for the router to send through the firewall.
                     natOutgoing: false
                     acls:
                       - direction: from-lport
                         priority: 3000
+                        {{- if $routed }}
+                        match: {{ printf "ip4 && ip4.dst != {10.43.0.0/16, 10.16.0.0/16, 100.64.0.0/16, %s} && (ip4.dst == {0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3} || ip4.dst != {%s})" $cidr (join ", " $routed) | toJson }}
+                        {{- else }}
                         match: {{ printf "ip4 && ip4.dst != {10.43.0.0/16, 10.16.0.0/16, 100.64.0.0/16, %s}" $cidr | toJson }}
+                        {{- end }}
                         action: drop
                       # DNS only to the VPC resolver (Route 53 Resolver, its DNS Firewall: vpcresolver_default.go),
                       # never to the cluster's own resolver or any other, so the firewall cannot be gone around.
