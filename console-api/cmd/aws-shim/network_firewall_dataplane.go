@@ -341,11 +341,12 @@ func (dp *nfwDataplane) applyEngine(ctx context.Context, name string, fw *nfwRes
 }
 
 // nfwInitScript diverts the packets routed to the engine pod (any destination not the pod's own) into the
-// engine's transparent listeners. It is safe to run again.
+// engine's transparent listeners. It is safe to run again. It calls iptables-nft by name: the image's plain
+// iptables is a wrapper that picks a backend by rewriting its own symlinks, which a read-only root refuses.
 const nfwInitScript = `set -e
 for p in tcp:15001 udp:15002; do
   rule="PREROUTING -i eth0 -m addrtype ! --dst-type LOCAL -p ${p%%:*} -j TPROXY --on-port ${p##*:} --on-ip 0.0.0.0 --tproxy-mark 0x1/0x1"
-  iptables -t mangle -C $rule 2>/dev/null || iptables -t mangle -A $rule
+  iptables-nft -t mangle -C $rule 2>/dev/null || iptables-nft -t mangle -A $rule
 done
 ip rule show | grep -q 'fwmark 0x1/0x1 lookup 100' || ip rule add fwmark 0x1/0x1 lookup 100
 ip route replace local 0.0.0.0/0 dev lo table 100
