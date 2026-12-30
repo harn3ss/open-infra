@@ -156,17 +156,21 @@ spec:
             {{- if $defEgress }}
               {{- $dns := dict "to" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")))) "ports" (list (dict "protocol" "UDP" "port" 53) (dict "protocol" "TCP" "port" 53)) }}
               {{- $egressRules = append $egressRules $dns }}
-              {{- if $spec.vpc }}
-              {{- /* A group in a VPC: its members are the VPC's Lambda functions, whose DNS goes to the VPC
-                     resolver and whose code and credentials come from the Lambda service, both served by
-                     the aws-shim (5353 DNS, 4568 the Lambda service). AWS never filters either with a
-                     security group, so neither is filtered here. */}}
+              {{- /* The VPC resolver, which every instance in a default VPC and every VPC function sends its
+                     DNS to, is served by the aws-shim (pod port 5353). AWS never filters DNS to a VPC's
+                     resolver with a security group, so it is not filtered here, VPC named on the group or not. */}}
               {{- $shim := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "open-infra-aws-shim")) "podSelector" (dict "matchLabels" (dict "app" "aws-shim")) }}
-              {{- $egressRules = append $egressRules (dict "to" (list $shim) "ports" (list (dict "protocol" "UDP" "port" 5353) (dict "protocol" "TCP" "port" 5353) (dict "protocol" "TCP" "port" 4568))) }}
+              {{- $egressRules = append $egressRules (dict "to" (list $shim) "ports" (list (dict "protocol" "UDP" "port" 5353) (dict "protocol" "TCP" "port" 5353))) }}
+              {{- if $spec.vpc }}
+              {{- /* A group in a VPC: its members are the VPC's Lambda functions, whose code and credentials
+                     come from the Lambda service, also served by the aws-shim (4568). AWS never filters it
+                     with a security group, so it is not filtered here. */}}
+              {{- $egressRules = append $egressRules (dict "to" (list $shim) "ports" (list (dict "protocol" "TCP" "port" 4568))) }}
+              {{- end }}
               {{- /* AWS's own hostnames resolve to the platform's AWS front door (#335): its AWS-names listener,
                      Service port 443, is the shim's pod port 8443, which no rule written in AWS's terms names.
                      So an egress rule that admits HTTPS (TCP 443, all TCP, or all traffic) to anywhere
-                     (0.0.0.0/0, how a function reaches AWS's endpoints through a NAT) or to the aws-shim also
+                     (0.0.0.0/0, how an instance or a function reaches AWS's endpoints) or to the aws-shim also
                      admits that listener. */}}
               {{- $httpsToAWS := false }}
               {{- range $rule := ($spec.egress | default list) }}
@@ -184,7 +188,6 @@ spec:
               {{- end }}
               {{- if $httpsToAWS }}
               {{- $egressRules = append $egressRules (dict "to" (list $shim) "ports" (list (dict "protocol" "TCP" "port" 8443))) }}
-              {{- end }}
               {{- end }}
             {{- end }}
             {{- if $wantNodes }}

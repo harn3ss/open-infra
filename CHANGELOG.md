@@ -43,6 +43,14 @@ the product's public contract.
   `s3:GetLifecycleConfiguration` on the bucket. A platform bucket's rules can be read but are never changed
   through the API.
 
+### Fixed — an instance whose security group limits outbound traffic can still resolve names
+- An instance in a default VPC sends its DNS to the VPC resolver. A security group with outbound rules
+  used to block that unless the group named a VPC, so the instance could reach the addresses it was
+  allowed but could not look any name up. The VPC resolver is now always reachable, as AWS never filters
+  it with a security group.
+- A rule allowing HTTPS to anywhere also reaches AWS's own hostnames (which resolve to the platform) from
+  such an instance, as it already did from a Lambda function in a VPC.
+
 ### Fixed — a Deny on named resources no longer blocks creating other resources
 - An IAM Deny that names resources now stops only those resources, as on AWS. Before, a Deny on a create
   action applied to every name, so `Deny ec2:*` on one security group refused creating any security

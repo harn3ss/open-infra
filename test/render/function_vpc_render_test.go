@@ -139,9 +139,22 @@ func TestSecurityGroup_InAVpc(t *testing.T) {
 	if !strings.Contains(out, "enable_log") || strings.Contains(out, "port: 4568") {
 		t.Errorf("a VPC group without egress rules is logged and adds no egress allow:\n%s", out)
 	}
-	// A group of no VPC: exactly as before.
+	// A group of no VPC (an instance in a default VPC): with egress rules it still reaches the VPC
+	// resolver, which AWS never filters, but not the Lambda service, and it is not flow-logged.
 	out = render(t, tmpl, ctx(map[string]any{"egress": egress}))
-	if strings.Contains(out, "enable_log") || strings.Contains(out, "aws-shim") || strings.Contains(out, "5353") {
-		t.Errorf("a group of no VPC must render as before:\n%s", out)
+	if !strings.Contains(out, "app: aws-shim") || !strings.Contains(out, "port: 5353") {
+		t.Errorf("a group of no VPC with egress rules must reach the VPC resolver:\n%s", out)
+	}
+	if strings.Contains(out, "enable_log") || strings.Contains(out, "port: 4568") || strings.Contains(out, "port: 8443") {
+		t.Errorf("a group of no VPC gets no flow log, Lambda service or AWS-names allow from a rule that names neither:\n%s", out)
+	}
+	// HTTPS to anywhere also reaches AWS's hostnames, which resolve to the platform's front door.
+	https := []any{map[string]any{"protocol": "TCP", "ports": []any{443}, "to": []any{map[string]any{"cidr": "0.0.0.0/0"}}}}
+	if out = render(t, tmpl, ctx(map[string]any{"egress": https})); !strings.Contains(out, "port: 8443") {
+		t.Errorf("a group admitting HTTPS to anywhere must reach AWS's hostnames:\n%s", out)
+	}
+	// No egress rules: unrestricted outbound, nothing added.
+	if out = render(t, tmpl, ctx(map[string]any{"ingress": []any{}})); strings.Contains(out, "aws-shim") {
+		t.Errorf("a group without egress rules adds no egress allow:\n%s", out)
 	}
 }
