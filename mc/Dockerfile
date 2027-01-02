@@ -29,7 +29,7 @@ RUN go get golang.org/x/crypto@latest golang.org/x/net@latest golang.org/x/text@
       -ldflags "-s -w -X github.com/minio/mc/cmd.Version=${MC_VERSION} -X github.com/minio/mc/cmd.ReleaseTag=${MC_VERSION}" \
       -o /mc .
 
-FROM alpine:3.24
+FROM alpine:3.25
 # not a Go build — carries no image-level FIPS claim
 LABEL openinfra.dev/fips=false
 # `apk upgrade` so a rebuild picks up base-image security patches (libssl3/libcrypto3).

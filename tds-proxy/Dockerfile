@@ -11,7 +11,7 @@ COPY *.go ./
 ENV CGO_ENABLED=0 GOOS=linux
 RUN go build -trimpath -ldflags "-s -w" -o /out/tds-proxy .
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 ARG OPENINFRA_FIPS=true   # amd64 default; build-arm64 sets false via the label
 LABEL openinfra.dev/fips=${OPENINFRA_FIPS}
 # `apk upgrade` first so a rebuild picks up base-image security patches (libssl3/libcrypto3).
