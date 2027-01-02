@@ -71,7 +71,7 @@ RUN go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
 # ---------------------------------------------------------------------------
 # Stage 3 — minimal runtime.
 # ---------------------------------------------------------------------------
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 ARG OPENINFRA_FIPS=true   # amd64 default; build-arm64 sets false via the label
 LABEL openinfra.dev/fips=${OPENINFRA_FIPS}
 
